@@ -22,7 +22,7 @@ from tendies.services import economy, employment, shifts
 SITE = Path(__file__).resolve().parents[1] / "site"
 PAGES = sorted(SITE.glob("*.html"))
 CLIENT_ID = "1510525289191575593"
-OG_BASE = "https://frgmt0.github.io/tendies/"
+OG_BASE = "https://whoisjson0.github.io/tendies/"
 VOID = {"br", "img", "input", "link", "meta"}
 
 

@@ -30,7 +30,7 @@ def release_id() -> str:
 
 def repo_slug() -> str:
     """The owner/repository used for both the modal target and error fallbacks."""
-    return os.getenv("GITHUB_REPOSITORY", "frgmt0/tendies")
+    return os.getenv("GITHUB_REPOSITORY", "whoisjson0/tendies")
 
 
 def issue_url(repo: str, title: str, details: str, expected: str, release: str) -> str:

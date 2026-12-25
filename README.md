@@ -4,7 +4,7 @@ A Discord economy where your server earns wages, builds companies, hires friends
 
 **Set it up:** add the bot (`/invite` prints the link). It posts one short welcome with a **Start playing** button, and that's the whole setup. Managers can change where it posts, the tax rate and more with `/settings`, but nothing needs it. A server where nobody worked that day gets no daily post.
 
-**Start playing:** tap **Start playing** or type `/play`. That card shows your money and job, and always has one button for the next thing worth doing: find a job, clock in, work your shift, start a company. Wages arrive at midnight. `/help` is one short screen if you want the rules, and `/bug` drafts a public [GitHub issue](https://github.com/frgmt0/tendies/issues) for you to submit.
+**Start playing:** tap **Start playing** or type `/play`. That card shows your money and job, and always has one button for the next thing worth doing: find a job, clock in, work your shift, start a company. Wages arrive at midnight. `/help` is one short screen if you want the rules, and `/bug` drafts a public [GitHub issue](https://github.com/whoisjson0/tendies/issues) for you to submit.
 
 Production days follow the desktop server's local calendar, including DST. Weekdays run midnight to midnight; Friday wages settle at Saturday midnight. Markets close on weekends. Investment, share purchases, dividends, and acquisition acceptance reopen Monday; there is no pending-trade queue. `/market` shows prices. New shares come from companies raising money; existing ones change hands between players with `/sell`.
 
@@ -17,7 +17,7 @@ Production days follow the desktop server's local calendar, including DST. Weekd
 Requires Git, [uv](https://docs.astral.sh/uv/getting-started/installation/), and Python 3.12 (uv can install it). Checks need no Discord token, SSH, or deployer, so this works in cloud-agent checkouts:
 
 ```sh
-git clone https://github.com/frgmt0/tendies.git
+git clone https://github.com/whoisjson0/tendies.git
 cd tendies
 ./scripts/pipeline.sh check
 ```
@@ -44,7 +44,7 @@ The bot suppresses all mentions globally. It pings only the person a message is 
 | `GAME_TIME_MODE` | `calendar` by default; `accelerated` explicitly enables development intervals. |
 | `GAME_TIMEZONE` | Optional IANA zone; unset means the host's timezone, with DST. |
 | `TICK_INTERVAL_SECONDS` | Only used in accelerated mode. Example: `60`. Does not shorten production days. |
-| `GITHUB_REPOSITORY` | `frgmt0/tendies`, used for `/bug` issue links. |
+| `GITHUB_REPOSITORY` | `whoisjson0/tendies`, used for `/bug` issue links. |
 | `TENDIES_HEALTH_FILE` | Production readiness heartbeat path; normally set by `deploy.toml`. |
 
 For fast playtesting, set `GAME_TIME_MODE=accelerated` and `TICK_INTERVAL_SECONDS=60` in the development environment. `$setday` and `$forcetick` are available only in that mode. Tests use isolated databases and never connect to Discord.

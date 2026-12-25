@@ -21,7 +21,7 @@ TENDIES_HEALTH_FILE = "/home/jason/.local/share/tendies/health.json"
 TENDIES_HEALTH_MAX_AGE = "90"
 PYTHONUNBUFFERED = "1"
 GAME_TIME_MODE = "calendar"
-GITHUB_REPOSITORY = "frgmt0/tendies"
+GITHUB_REPOSITORY = "whoisjson0/tendies"
 
 [secrets]
 file = ".env.prod"
