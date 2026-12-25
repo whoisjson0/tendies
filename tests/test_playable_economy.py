@@ -7,12 +7,14 @@ company entirely through public economy rules.
 
 from __future__ import annotations
 
+import random
+
 from sqlalchemy import func, select
 
 from tendies import gameday
 from tendies.config import SHARES_AT_FOUNDING, STARTING_POOL
 from tendies.models import Holding, Transaction
-from tendies.services import companies, employment, investment
+from tendies.services import companies, employment, investment, shifts
 
 from conftest import first_state_job
 
@@ -47,8 +49,8 @@ async def test_broke_players_build_a_company_in_thirty_business_days(world):
         business_days += 1
         await world.assert_supply(STARTING_POOL)
 
-    # Twelve fry-cook shifts plus the ordinary 10-day streak reward make the
-    # first 50K founding fee reachable without test-only funding.
+    # Twelve days of fry-cook wages plus the ordinary streak bonuses cover the
+    # first 50K founding fee, even for players who never open a daily shift.
     assert await world.wallet(FOUNDER) >= 50_000
     company = (
         await companies.found_company(
@@ -139,3 +141,37 @@ async def test_broke_players_build_a_company_in_thirty_business_days(world):
     assert {"state_wage", "founding_fee", "deposit", "revenue", "wage", "dividend"} <= tx_types
     await world.assert_supply(STARTING_POOL)
 
+
+async def test_weekday_players_afford_a_company_in_their_second_week(world):
+    """Fry cooks who clock in and work the shift, weekdays only, picking freely."""
+    state = world.state
+    rng = random.Random(20240101)
+    _, job_id = await first_state_job(world, "Fry Cook")
+    players = range(82_001, 82_041)
+    for uid in players:
+        await employment.apply_to_job(world.session, state, uid, job_id)
+
+    reached: dict[int, int] = {}
+    day = 0
+    while len(reached) < len(players) and day < 20:
+        await _advance_to_business_day(world)
+        day += 1
+        for uid in players:
+            await employment.clock_in(world.session, state, uid)
+            dealt = await shifts.deal_shift(world.session, state, uid, rng=rng)
+            await shifts.play_shift(
+                world.session, state, uid, dealt.scenario_id,
+                rng.randrange(len(dealt.choices)), rng=rng,
+            )
+        report = await world.tick(rng=rng)
+        assert report.paid_workers == len(players)
+        assert report.best_tip is not None
+        await world.assert_supply(STARTING_POOL)
+        for uid in players:
+            if uid not in reached and await world.wallet(uid) >= state.base_founding_fee:
+                reached[uid] = day
+
+    days = sorted(reached.values())
+    assert len(days) == len(players)
+    assert days[len(days) // 2] == 8
+    assert days[0] >= 6 and days[-1] <= 10

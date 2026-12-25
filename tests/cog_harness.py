@@ -3,7 +3,7 @@
 The engine/service suite (everything else in ``tests/``) never imports
 ``discord`` and drives the game logic directly. This module is the opposite: it
 exercises the **cog layer** — argument parsing, service wiring, embed rendering,
-the reaction-confirm / text-prompt flows, Manager gating, and centralized error
+the button and text-prompt flows, Manager gating, and centralized error
 rendering — by running the *real* cogs against a *real* in-memory database
 through duck-typed ``ctx`` / ``bot`` fakes. No Discord gateway, no bot token.
 
@@ -13,8 +13,10 @@ What it faithfully reproduces from production (:mod:`tendies.bot`):
   exists, exactly like ``TendiesBot.before_invoke_hook``.
 * ``on_command_error`` — a ``GameError`` raised by a service is caught and
   rendered as ``"⚠️ {message}"``, exactly like ``TendiesBot.on_command_error``.
-* ``discordutil.confirm`` / ``prompt_text`` — backed by a programmable
-  ``bot.wait_for`` response queue, so the yes/no/timeout branches are testable.
+* ``discordutil.prompt_text`` — backed by a programmable ``bot.wait_for``
+  response queue, so the answer/timeout branches are testable.
+* Buttons — :meth:`Harness.tap` runs a button from a reply through the real
+  ``ui.core`` path. (``ui_harness`` tests the same thing down to raw payloads.)
 
 What it does NOT cover (and why it's acceptable): discord.py's own argument
 *conversion* (``job_id: int``, ``equity_pct: float``). We pass already-typed
@@ -39,10 +41,12 @@ from tendies.cogs.capital import CapitalCog
 from tendies.cogs.company import CompanyCog
 from tendies.cogs.market import Market
 from tendies.cogs.player import PlayerCog
+from tendies.cogs.server import ServerCog
 from tendies.db import Database
 from tendies.errors import GameError
 from tendies.models import Company, Job, ServerState
 from tendies.services import economy
+from tendies.ui import core
 
 GUILD_ID = 424242
 
@@ -84,51 +88,107 @@ class FakeMember:
         self.roles = [FakeRole(r) for r in (roles or [])]
 
 
-class FakeGuild:
-    def __init__(self, guild_id: int):
-        self.id = guild_id
-
-
 class FakeChannel:
-    def __init__(self, channel_id: int = 1):
+    """A text channel that records sends and enforces the bot's permissions."""
+
+    def __init__(self, channel_id: int = 1, *, name: str = "general",
+                 can_send: bool = True, can_embed: bool = True):
         self.id = channel_id
+        self.name = name
+        self.can_send = can_send
+        self.can_embed = can_embed
+        self.sent: list[FakeMessage] = []
+
+    def permissions_for(self, _member) -> discord.Permissions:
+        return discord.Permissions(
+            send_messages=self.can_send, embed_links=self.can_send and self.can_embed
+        )
+
+    async def send(self, content=None, *, embed=None, **kwargs):
+        if not self.can_send or (embed is not None and not self.can_embed):
+            raise forbidden()
+        message = FakeMessage(content=content, embed=embed, **kwargs)
+        self.sent.append(message)
+        return message
+
+
+class FakeGuild:
+    def __init__(self, guild_id: int, channels: list[FakeChannel] | None = None,
+                 *, system_channel: FakeChannel | None = None):
+        self.id = guild_id
+        self.me = object()
+        self.text_channels = channels if channels is not None else [FakeChannel()]
+        self.system_channel = system_channel
 
 
 class FakeMessage:
-    """Returned by ``ctx.send``; ``confirm`` adds a reaction to it."""
+    """Returned by ``ctx.send``, with whatever buttons came with it."""
 
     _counter = 1000
 
     def __init__(self, content: str | None = None, embed: discord.Embed | None = None,
-                 *, can_react: bool = True):
+                 *, view: discord.ui.View | None = None, private: bool = False, **kwargs):
         FakeMessage._counter += 1
         self.id = FakeMessage._counter
         self.content = content
         self.embed = embed
-        self.reactions: list[str] = []
-        self._can_react = can_react
+        self.embeds = [embed] if embed is not None else []
+        self.view = view
+        self.flags = discord.MessageFlags(ephemeral=private)
+        self.kwargs = kwargs
 
-    async def add_reaction(self, emoji: str) -> None:
-        if not self._can_react:
-            raise forbidden("Missing Permissions: Add Reactions")
-        self.reactions.append(emoji)
+    @property
+    def buttons(self) -> dict[str, str]:
+        """label -> custom_id."""
+        rows = self.view.to_components() if self.view else []
+        return {c["label"]: c["custom_id"] for row in rows for c in row["components"]
+                if c["type"] == 2}
+
+
+class FakeInteraction:
+    """A button press, with the answers recorded on the context."""
+
+    def __init__(self, ctx, member, message: FakeMessage):
+        self.ctx, self.user, self.message = ctx, member, message
+        self.client, self.guild, self.channel = ctx.bot, ctx.guild, ctx.channel
+        self.guild_id = ctx.guild.id
+        self.data: dict = {}
+        self.form = None
+        self.response = self.followup = self
+        self._answered = False
+
+    def is_done(self) -> bool:
+        return self._answered
+
+    async def defer(self, **_kwargs) -> None:
+        assert not self._answered
+        self._answered = True
+
+    async def send_modal(self, form) -> None:
+        assert not self._answered
+        self._answered, self.form = True, form
+
+    async def send_message(self, **kwargs) -> None:
+        assert not self._answered
+        self._answered = True
+        await self.send(**kwargs)
+
+    async def edit_original_response(self, *, content, embed, view, **kwargs) -> None:
+        await self.ctx.send(content, embed=embed, view=view, **kwargs)
+
+    async def send(self, content=None, *, ephemeral: bool = False, **kwargs) -> None:
+        await self.ctx.send(content, private=ephemeral, **kwargs)
 
 
 def forbidden(text: str = "Missing Permissions") -> discord.Forbidden:
     """A ``discord.Forbidden`` built without a live HTTP response — what Discord
-    raises when the bot lacks Embed Links / Add Reactions in a channel."""
+    raises when the bot lacks Send Messages / Embed Links in a channel."""
 
     class _Resp:
         status = 403
         reason = "Forbidden"
 
     return discord.Forbidden(_Resp(), text)
-
-
-class _FakeReaction:
-    def __init__(self, message):
-        self.message = message
-        self.emoji = "✅"
 
 
 class _FakeUser:
@@ -160,18 +220,20 @@ class FakeBot:
     def __init__(self, db: Database):
         self.db = db
         self.settings = FakeSettings()
+        self.user = _FakeUser(999)
+        self.guilds: dict[int, FakeGuild] = {}
         self._responses: deque = deque()
-        self._last_message: FakeMessage | None = None
         #: name/alias -> command, filled in by :class:`Harness`. Mirrors
         #: ``commands.Bot.all_commands`` closely enough for command resolution.
         self.all_commands: dict[str, object] = {}
 
+    def get_guild(self, guild_id: int) -> FakeGuild | None:
+        return self.guilds.get(guild_id)
+
     def queue(self, *responses) -> None:
         """Program upcoming ``wait_for`` results.
 
-        For a ``reaction_add`` wait (``confirm``): a truthy value confirms, a
-        falsy value simulates a timeout/decline. For a ``message`` wait
-        (``prompt_text``): a string is the reply content, ``None`` is a timeout.
+        For ``prompt_text``: a string is the reply content, ``None`` a timeout.
         """
         self._responses.extend(responses)
 
@@ -179,10 +241,6 @@ class FakeBot:
         if not self._responses:
             raise asyncio.TimeoutError
         resp = self._responses.popleft()
-        if event == "reaction_add":
-            if resp:
-                return _FakeReaction(self._last_message), _FakeUser(0)
-            raise asyncio.TimeoutError
         if event == "message":
             if resp is None:
                 raise asyncio.TimeoutError
@@ -206,27 +264,22 @@ class FakeBot:
 class FakeContext:
     """The thin ``ctx`` surface the cogs read."""
 
-    def __init__(self, bot: FakeBot, author: FakeMember, *, prefix: str = "$",
-                 can_react: bool = True):
+    def __init__(self, bot: FakeBot, author: FakeMember, *, prefix: str = "$"):
         self.bot = bot
         self.author = author
         self.guild = FakeGuild(GUILD_ID)
-        self.channel = FakeChannel()
+        self.channel = self.guild.text_channels[0]
         self.prefix = prefix
         self.clean_prefix = prefix
         self.command = None  # set by Harness.invoke, like discord.py does
-        #: False simulates a channel where the bot lacks Add Reactions.
-        self.can_react = can_react
         self.sent: list[FakeMessage] = []
 
     async def send(self, content: str | None = None, *, embed: discord.Embed | None = None,
                    **kwargs):
         """``kwargs`` (e.g. ``allowed_mentions``) are accepted and recorded so
         cogs can opt a single send back in to mentions."""
-        msg = FakeMessage(content=content, embed=embed, can_react=self.can_react)
-        msg.kwargs = kwargs
+        msg = FakeMessage(content=content, embed=embed, **kwargs)
         self.sent.append(msg)
-        self.bot._last_message = msg
         return msg
 
     # -- assertion conveniences ------------------------------------------
@@ -271,7 +324,7 @@ class Harness:
         self.bot = bot
         cogs = [
             PlayerCog(bot), CompanyCog(bot), CapitalCog(bot),
-            Market(bot), AdminCog(bot),
+            Market(bot), AdminCog(bot), ServerCog(bot),
         ]
         # cmd.cog is None until a cog is add_cog'd to a real bot, so we keep the
         # instance ourselves and pass it as ``self`` to the callback.
@@ -312,11 +365,11 @@ class Harness:
     # -- contexts ---------------------------------------------------------
 
     def ctx(self, user_id: int, *, manager: bool = False,
-            display_name: str | None = None, can_react: bool = True,
+            display_name: str | None = None,
             roles: list[str] | None = None) -> FakeContext:
         member = FakeMember(user_id, manager=manager, display_name=display_name,
                             roles=roles)
-        return FakeContext(self.bot, member, can_react=can_react)
+        return FakeContext(self.bot, member)
 
     # -- dispatch ---------------------------------------------------------
 
@@ -343,6 +396,12 @@ class Harness:
                 raise
             await ctx.send(f"⚠️ {err}{usage_hint(ctx)}")
         return ctx
+
+    async def tap(self, ctx: FakeContext, label: str, *, user=None) -> FakeInteraction:
+        """Press a button on the last reply, as its author or as ``user``."""
+        press = FakeInteraction(ctx, user or ctx.author, ctx.last)
+        await core.run_path(press, ctx.last.buttons[label].removeprefix("t:"))
+        return press
 
     async def invoke_help(self, ctx: FakeContext, *args) -> FakeContext:
         """Drive the real ``TendiesHelp`` (the bot's custom help command).

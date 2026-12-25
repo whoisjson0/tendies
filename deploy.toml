@@ -11,7 +11,7 @@ setup = [
   "/usr/bin/python3 src/tendies/ops.py stamp-release",
   "/home/jason/.local/bin/uv sync --frozen --no-dev",
 ]
-exclude = [".git", "*.db", "*.db-*", "*.db.lock", "*.sqlite3", ".backups/", ".DS_Store"]
+exclude = [".git", "*.db", "*.db-*", "*.db.lock", "*.sqlite3", ".backups/", ".DS_Store", "site/"]
 healthcheck = "i=0; while test $i -lt 45; do /usr/bin/python3 src/tendies/ops.py healthcheck && exit 0; i=$((i + 1)); sleep 2; done; exit 1"
 
 [env]
@@ -21,7 +21,7 @@ TENDIES_HEALTH_FILE = "/home/jason/.local/share/tendies/health.json"
 TENDIES_HEALTH_MAX_AGE = "90"
 PYTHONUNBUFFERED = "1"
 GAME_TIME_MODE = "calendar"
-GITHUB_REPOSITORY = "frgmt0/tendies"
+GITHUB_REPOSITORY = "whoisjson0/tendies"
 
 [secrets]
 file = ".env.prod"

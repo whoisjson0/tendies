@@ -2,8 +2,8 @@
 
 Cogs are thin: they parse arguments, open a DB session, call a service, and
 render the result. These helpers cover the cross-cutting bits — permission
-checks, reaction confirmations, interactive prompts, embeds — so each cog
-doesn't reinvent them. Services never import this module; it's the Discord edge.
+checks, safe text, interactive prompts, embeds — so each cog doesn't reinvent
+them. Services never import this module; it's the Discord edge.
 """
 
 from __future__ import annotations
@@ -16,7 +16,10 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN
 import discord
 from discord.ext import commands
 
+from . import gameday
+from .config import INVITE_PERMISSIONS
 from .errors import BadInput
+from .formatting import plain, safe  # noqa: F401  (re-exported for the Discord side)
 from .money import MAX_INT64
 
 NUGGIE_GOLD = 0xF1C40F
@@ -52,11 +55,11 @@ def parse_amount(text: str) -> int:
     if re.fullmatch(r"\d{1,3}(,\d{3})+", token):  # well-formed thousands grouping
         token = token.replace(",", "")
     elif "," in token:
-        raise BadInput(f"Couldn't read **{text}** as an amount — check the commas.")
+        raise BadInput(f"Couldn't read **{safe(text, 40)}** as an amount. Check the commas.")
 
     if not re.fullmatch(r"\d+(\.\d+)?", token):
         raise BadInput(
-            f"Couldn't read **{text}** as an amount. Try `5000`, `1.5M`, or `200B`."
+            f"Couldn't read **{safe(text, 40)}** as an amount. Try `5000`, `1.5M`, or `200B`."
         )
 
     try:
@@ -64,7 +67,7 @@ def parse_amount(text: str) -> int:
             (Decimal(token) * multiplier).to_integral_value(rounding=ROUND_HALF_EVEN)
         )
     except (InvalidOperation, ValueError, OverflowError):
-        raise BadInput(f"Couldn't read **{text}** as a finite amount.")
+        raise BadInput(f"Couldn't read **{safe(text, 40)}** as a finite amount.")
     if amount <= 0:
         raise BadInput("Amount must be positive.")
     if amount > MAX_INT64:
@@ -99,7 +102,7 @@ def parse_percent(raw, *, label: str = "percentage") -> float:
             value = float(token)
         except ValueError:
             raise BadInput(
-                f"Couldn't read **{raw}** as a {label}. Try `15` or `15%`."
+                f"Couldn't read **{safe(raw, 40)}** as a {label}. Try `15` or `15%`."
             )
     if not math.isfinite(value):
         raise BadInput(f"The {label} must be a finite number.")
@@ -108,8 +111,37 @@ def parse_percent(raw, *, label: str = "percentage") -> float:
     return value
 
 
+def parse_shares(text: str, held: int) -> int:
+    """Parse a share count for someone holding ``held`` shares: a number
+    (``50000``, ``50K``), a percent *of that holding* (``25%``), or ``all``."""
+    token = (text or "").strip().lower()
+    if token == "all":
+        return held
+    if token.endswith("%"):
+        pct = parse_percent(token, label="share percentage")
+        if not 0 < pct <= 100:
+            raise BadInput("A share percentage must be above 0% and at most 100%.")
+        shares = int(Decimal(held) * Decimal(str(pct)) / 100)
+        if shares <= 0:
+            raise BadInput(f"**{safe(text, 40)}** of your holding is less than one share.")
+        return shares
+    try:
+        return parse_amount(token)
+    except BadInput:
+        raise BadInput(
+            f"Couldn't read **{safe(text, 40)}** as a number of shares. "
+            "Try `50000`, `50K`, `25%`, or `all`."
+        ) from None
+
+
 def mention(user_id: int) -> str:
     return f"<@{user_id}>"
+
+
+def clip(text: str) -> str:
+    """Fit a message. An error may quote what someone typed, and Discord
+    refuses anything over 2,000 characters outright."""
+    return text if len(text) <= 1900 else text[:1899].rstrip() + "…"
 
 
 def embed(title: str, description: str | None = None, *, color: int = NUGGIE_GOLD) -> discord.Embed:
@@ -121,33 +153,67 @@ def embed(title: str, description: str | None = None, *, color: int = NUGGIE_GOL
     return discord.Embed(title=safe_title, description=safe_description, color=color)
 
 
-def is_manager(ctx: commands.Context) -> bool:
+def member_is_manager(bot, member) -> bool:
     """A member is a Manager if they hold the configured role or have
     ``manage_guild`` (basic mod perms)."""
-    author = ctx.author
-    perms = getattr(author, "guild_permissions", None)
+    perms = getattr(member, "guild_permissions", None)
     if perms is not None and (perms.manage_guild or perms.administrator):
         return True
-    role_name = (ctx.bot.settings.manager_role or "").strip().casefold()
-    roles = getattr(author, "roles", [])
+    role_name = (bot.settings.manager_role or "").strip().casefold()
+    roles = getattr(member, "roles", [])
     return any(
         (getattr(r, "name", None) or "").strip().casefold() == role_name for r in roles
     )
 
 
-async def require_manager(ctx: commands.Context) -> bool:
-    """Reply and return ``False`` if the caller isn't a Manager."""
-    if is_manager(ctx):
-        return True
-    await ctx.send(
-        f"⛔ Manager only. You need the **{ctx.bot.settings.manager_role}** role "
-        f"(or Manage Server permission)."
+def is_manager(ctx: commands.Context) -> bool:
+    return member_is_manager(ctx.bot, ctx.author)
+
+
+def invite_url(bot_id: int) -> str:
+    return discord.utils.oauth_url(
+        bot_id,
+        permissions=discord.Permissions(INVITE_PERMISSIONS),
+        scopes=("bot", "applications.commands"),
     )
-    return False
 
 
-_YES = ("yes", "y", "confirm", "ok", "okay", "✅")
-_NO = ("no", "n", "cancel", "stop", "abort")
+async def sync_calendar(bot, guild_id: int) -> None:
+    """Close any date that has ended. Runs before every command and every tap,
+    so nobody acts on yesterday just after midnight."""
+    scheduler = getattr(bot, "scheduler", None)
+    if scheduler is not None and not scheduler.accelerated:
+        await scheduler.synchronize_guild(guild_id)
+
+
+async def prepare_guild(bot, guild_id: int) -> None:
+    """Make sure the server's economy exists and is on today's date."""
+    from .services import economy
+
+    today = gameday.local_date(getattr(bot.settings, "calendar_timezone", None))
+    async with bot.db.session() as session:
+        await economy.ensure_bootstrapped(session, guild_id, today)
+    await sync_calendar(bot, guild_id)
+
+
+MISSING_PERMISSION = (
+    "🔒 I'm missing a permission in this channel, most likely **Send Messages** or "
+    "**Embed Links**. Ask a moderator to grant it, or try a channel where I have it."
+)
+
+
+def crash_text(reference: str) -> str:
+    return (
+        f"💥 That broke on my end. Send **/bug** with reference `{reference}` "
+        "so we can look into it."
+    )
+
+
+def display_prefix(ctx: commands.Context) -> str:
+    """The prefix to print in hints. ``ctx.prefix`` is a raw ``<@id>`` when the
+    bot was mentioned, which is useless inside a code span."""
+    configured = getattr(getattr(ctx.bot, "settings", None), "command_prefix", None)
+    return configured or ctx.clean_prefix
 
 
 def command_prefixes(ctx: commands.Context) -> tuple[str, ...]:
@@ -158,67 +224,10 @@ def command_prefixes(ctx: commands.Context) -> tuple[str, ...]:
         candidates.append(configured)
     elif isinstance(configured, (list, tuple)):
         candidates.extend(p for p in configured if isinstance(p, str))
+    bot_id = getattr(getattr(ctx.bot, "user", None), "id", None)
+    if bot_id is not None:  # the bot also answers to a mention
+        candidates += [f"<@{bot_id}>", f"<@!{bot_id}>"]
     return tuple({p for p in candidates if p})
-
-
-async def confirm(ctx: commands.Context, text: str, *, timeout: int = 60) -> bool:
-    """Post ``text`` and wait for the command author to confirm within
-    ``timeout`` seconds.
-
-    The happy path is a ✅ reaction. If the bot lacks **Add Reactions** in this
-    channel, ``add_reaction`` raises :class:`discord.Forbidden` — that used to
-    escape as a generic "that command failed", making ``$quit``/``$print``
-    unusable. Instead we fall back to a typed confirmation and wait for the
-    author to reply ``yes``/``no``.
-    """
-    msg = await ctx.send(text)
-    try:
-        await msg.add_reaction("✅")
-    except discord.Forbidden:
-        return await _typed_confirm(ctx, timeout=timeout)
-
-    def check(reaction: discord.Reaction, user: discord.abc.User) -> bool:
-        return (
-            user.id == ctx.author.id
-            and reaction.message.id == msg.id
-            and str(reaction.emoji) == "✅"
-        )
-
-    try:
-        await ctx.bot.wait_for("reaction_add", timeout=timeout, check=check)
-        return True
-    except asyncio.TimeoutError:
-        return False
-
-
-async def _typed_confirm(ctx: commands.Context, *, timeout: int) -> bool:
-    """Reaction-free confirmation: reply `yes` or `no` in the channel."""
-    await ctx.send(
-        "I can't add reactions in this channel (I need the **Add Reactions** "
-        f"permission). Reply `yes` within {timeout}s to confirm, or `no` to cancel."
-    )
-
-    def check(message: discord.Message) -> bool:
-        return (
-            message.author.id == ctx.author.id
-            and message.channel.id == ctx.channel.id
-        )
-
-    deadline = _now() + timeout
-    while True:
-        remaining = deadline - _now()
-        if remaining <= 0:
-            return False
-        try:
-            reply = await ctx.bot.wait_for("message", timeout=remaining, check=check)
-        except asyncio.TimeoutError:
-            return False
-        answer = (reply.content or "").strip().casefold()
-        if answer in _YES:
-            return True
-        if answer in _NO:
-            return False
-        # Anything else isn't an answer — keep waiting until the deadline.
 
 
 async def prompt_text(ctx: commands.Context, text: str, *, timeout: int = 120) -> str | None:

@@ -158,6 +158,14 @@ async def company_valuation(
     )
 
 
+def lot_worth(val: CompanyValuation, shares: int) -> int:
+    """Formula value of ``shares`` in *nominal* nuggies, so it can sit next to
+    an asking price (which is nominal too)."""
+    if val.total_shares <= 0:
+        return 0
+    return int(val.nominal_value * shares / val.total_shares)
+
+
 async def _active_private_companies(
     session: AsyncSession, guild_id: int
 ) -> list[Company]:

@@ -34,8 +34,9 @@ from . import gameday
 from . import lifecycle
 from . import money
 from . import valuation
-from .config import INSOLVENCY_GRACE_DAYS, RECESSION_CAP_FRACTION
+from .config import INSOLVENCY_GRACE_DAYS, MAX_COMPANY_SHARES, RECESSION_CAP_FRACTION
 from .models import Company, Employment, EquityGrant, Holding, ServerState
+from .services.shifts import BestTip, best_tip
 
 
 @dataclass
@@ -53,6 +54,7 @@ class CompanyTickResult:
     tax_withheld: int
     insolvent: bool
     bankrupted: bool
+    paid_workers: int = 0
 
 
 @dataclass
@@ -74,6 +76,22 @@ class TickReport:
     state_crisis: bool = False
     rolled_events: list[str] = field(default_factory=list)  # blurbs (Monday)
     todays_events: list[str] = field(default_factory=list)  # blurbs active today
+    paid_workers: int = 0  # people who received any wage at this close
+    best_tip: BestTip | None = None  # the settled day's biggest shift tip
+
+    @property
+    def had_activity(self) -> bool:
+        """Did anything happen worth announcing? Events alone don't count, so a
+        server that installed the bot and never played stays quiet."""
+        return bool(
+            any(c.workers for c in self.companies)
+            or self.state_payroll_due
+            or self.state_payroll_paid
+            or self.total_payroll
+            or self.total_realized_revenue
+            or self.vested_shares_total
+            or self.bankruptcies
+        )
 
 
 def is_market_open(state: ServerState) -> bool:
@@ -99,6 +117,7 @@ async def run_tick(
         game_day=current_day,
         weekday=gameday.weekday_name(current_day),
         is_business_day=gameday.is_business_day(current_day),
+        best_tip=await best_tip(session, state.guild_id, current_day),
     )
 
     if gameday.is_monday(current_day):
@@ -185,6 +204,7 @@ async def run_tick(
         report.companies.append(result)
         report.total_payroll += result.payroll_paid
         report.total_tax += result.tax_withheld
+        report.paid_workers += result.paid_workers
         if result.bankrupted:
             report.bankruptcies.append(result.ticker)
 
@@ -218,7 +238,10 @@ async def _advance_day(
 
 async def _vest_grants(session: AsyncSession, state: ServerState) -> int:
     """Advance every active grant deterministically and migrate newly-vested
-    shares into holdings. Returns total shares vested this tick."""
+    shares into holdings. Returns total shares vested this tick.
+
+    Services refuse anything that could pass ``MAX_COMPANY_SHARES``, but a close
+    must never fail, so shares that don't fit are simply not minted."""
     rows = (
         await session.execute(
             select(EquityGrant, Employment.user_id, Employment.company_id)
@@ -243,6 +266,11 @@ async def _vest_grants(session: AsyncSession, state: ServerState) -> int:
         else:
             target = grant.total_shares * grant.days_elapsed // grant.vest_days
         delta = target - grant.vested_shares
+        company = companies.get(company_id)
+        if company is None:
+            company = await session.get(Company, company_id)
+            companies[company_id] = company
+        delta = min(delta, MAX_COMPANY_SHARES - company.total_shares)
         if delta > 0:
             holding = await session.get(Holding, (company_id, user_id))
             if holding is None:
@@ -253,12 +281,8 @@ async def _vest_grants(session: AsyncSession, state: ServerState) -> int:
             # company's total_shares grows in lockstep (keeping the invariant
             # total_shares == Σ holdings). Minting on vest also makes forfeiture
             # free — unvested shares were simply never created.
-            company = companies.get(company_id)
-            if company is None:
-                company = await session.get(Company, company_id)
-                companies[company_id] = company
             company.total_shares += delta
-            grant.vested_shares = target
+            grant.vested_shares += delta
             total += delta
         if grant.days_elapsed >= grant.vest_days:
             await session.delete(grant)
@@ -279,6 +303,7 @@ async def _pay_private_payroll(
     payroll_due = sum(e.daily_wage for e in emps)
     paid_total = 0
     tax_total = 0
+    paid_workers = 0
     insolvent = False
 
     if payroll_due == 0:
@@ -289,6 +314,7 @@ async def _pay_private_payroll(
             gross, tax = await money.pay_wage(session, state, company, user, e.daily_wage, game_day)
             paid_total += gross
             tax_total += tax
+            paid_workers += gross > 0
         company.insolvent_days = 0
     else:
         # Insolvent: pay pro-rata by wage from whatever the treasury holds.
@@ -304,6 +330,7 @@ async def _pay_private_payroll(
             gross, tax = await money.pay_wage(session, state, company, user, share, game_day)
             paid_total += gross
             tax_total += tax
+            paid_workers += gross > 0
         company.insolvent_days += 1
 
     bankrupted = False
@@ -325,6 +352,7 @@ async def _pay_private_payroll(
         tax_withheld=tax_total,
         insolvent=insolvent,
         bankrupted=bankrupted,
+        paid_workers=paid_workers,
     )
 
 
@@ -332,10 +360,12 @@ async def _bankrupt(
     session: AsyncSession, state: ServerState, company: Company, game_day
 ) -> None:
     """Unwind a dead company in one ordered pass (§18 bug 3): treasury → pool,
-    void offers, close jobs, wipe holdings, end employment, deactivate."""
+    void offers and share lots, close jobs, wipe holdings, end employment,
+    deactivate."""
     await money.return_treasury_to_pool(session, state, company, game_day)
     await lifecycle.void_offers_involving(session, company)
     await lifecycle.close_funding_rounds(session, company)
+    await lifecycle.void_share_listings(session, company)
     await lifecycle.close_jobs(session, company)
     await lifecycle.wipe_holdings(session, company)
     await lifecycle.end_all_employment(session, company)
@@ -383,6 +413,7 @@ async def _pay_state_payroll(
             gross, tax = await money.pay_state_wage(session, state, company, user, e.daily_wage, game_day)
             report.state_payroll_paid += gross
             report.total_tax += tax
+            report.paid_workers += gross > 0
     else:
         # Crisis: the faucet ran dry. Pay pro-rata from the remaining pool.
         report.state_crisis = True
@@ -397,6 +428,7 @@ async def _pay_state_payroll(
             gross, tax = await money.pay_state_wage(session, state, company, user, share, game_day)
             report.state_payroll_paid += gross
             report.total_tax += tax
+            report.paid_workers += gross > 0
 
 
 async def _clock_out_all(session: AsyncSession, guild_id: int) -> None:

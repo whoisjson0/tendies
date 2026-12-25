@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tendies: give your Discord server jobs</title>
+<meta name="description" content="A free Discord bot that gives your server an economy. Clock in, save up, start a company, hire your friends.">
+<meta name="theme-color" content="#ffc21c">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Give your Discord server jobs.">
+<meta property="og:description" content="Everyone starts broke. Clock in at McNuggie's, save up 50K, start a company, hire your friends.">
+<meta property="og:url" content="https://whoisjson0.github.io/tendies/">
+<meta property="og:image" content="https://whoisjson0.github.io/tendies/art/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A stack of three pixel-art chicken tenders next to the words Give your Discord server jobs.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" href="art/favicon.png">
+<link rel="apple-touch-icon" href="art/touch-icon.png">
+<link rel="preload" href="fonts/bowlby-one.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/familjen-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/site.css">
+<script>document.documentElement.classList.add("js")</script>
+<link rel="modulepreload" href="js/clock.js">
+<link rel="modulepreload" href="js/stack.js">
+<link rel="modulepreload" href="js/coins.js">
+<link rel="modulepreload" href="js/demo.js">
+<link rel="modulepreload" href="js/shift.js">
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header>
+  <a class="mark" href="./">Tendies</a>
+  <a href="https://github.com/whoisjson0/tendies">GitHub</a>
+  <span class="clock" aria-hidden="true">8:00 AM</span>
+</header>
+
+<main id="main">
+<section class="hero" data-from="480" data-to="600">
+  <div class="pitch">
+    <h1>Give your <br class="wide">Discord server <br class="wide">jobs.</h1>
+    <p>Everyone starts broke. Clock in at McNuggie's, save up 50K, start a company, hire your friends.</p>
+    <p class="calls">
+      <a class="add" href="https://discord.com/oauth2/authorize?client_id=1510525289191575593&amp;permissions=347136&amp;scope=bot+applications.commands">Add to Discord</a>
+      <a class="quiet" href="#shift">or work a shift first</a>
+    </p>
+  </div>
+  <div class="stack" role="img" aria-label="A stack of three pixel-art chicken tenders">
+    <img src="art/stack-bottom.png" alt="" width="26" height="20" draggable="false">
+    <img src="art/stack-middle.png" alt="" width="26" height="20" draggable="false">
+    <img src="art/stack-top.png" alt="" width="26" height="20" draggable="false">
+  </div>
+</section>
+
+<section class="shift" id="shift" data-from="600" data-to="840">
+  <div class="intro">
+    <h2>Work a shift</h2>
+    <p>This is a demo running in the page, with the bot's real jobs, wages and taxes. Something always happens on your shift.</p>
+  </div>
+  <div class="card">
+    <p class="job">Unemployed</p>
+    <table>
+      <caption class="hush">Days worked</caption>
+      <thead><tr><td></td><th scope="col">Mon</th><th scope="col">Tue</th><th scope="col">Wed</th><th scope="col">Thu</th><th scope="col">Fri</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <p class="purse"><span class="wallet">0</span> nug</p>
+    <p class="goal"></p>
+  </div>
+  <div class="screen">
+    <div class="log" role="log" aria-live="polite" aria-label="Demo conversation" tabindex="0">
+      <p class="you">/play</p>
+      <div class="bot"><p>You're broke and unemployed. Good news: the state hires anybody.</p></div>
+      <p class="you">Fry Cook</p>
+      <div class="bot"><p>You're hired. <b>Fry Cook at McNuggie's</b>, <b>3,000 nug</b> a day before 15% tax.</p></div>
+      <p class="you">Clock in</p>
+      <div class="bot"><p>Clocked in. <b>3,000 nug</b> lands at midnight, minus tax.</p></div>
+      <div class="bot"><p>Midnight. Monday pays 3,000, tax takes 450, you keep <b>2,550 nug</b>.</p></div>
+      <noscript><p class="note">That's day one. With JavaScript on, you can play it yourself here.</p></noscript>
+    </div>
+    <div class="controls"></div>
+    <form class="type" autocomplete="off">
+      <label class="hush" for="command">Type a command</label>
+      <input id="command" type="text" placeholder="or type /play" maxlength="120" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send">
+      <button>Send</button>
+    </form>
+  </div>
+</section>
+
+<section class="spend" data-from="840" data-to="1050">
+  <h2>Then you spend it.</h2>
+
+  <div class="start">
+    <ol class="fees">
+      <li><b>50K</b> first</li>
+      <li><b>200K</b> second</li>
+      <li><b>800K</b> third</li>
+      <li><b>3.2M</b> fourth</li>
+    </ol>
+    <div>
+      <h3>Start a company</h3>
+      <p>The first one costs 50K. The second costs 200K. It keeps going like that.</p>
+    </div>
+  </div>
+
+  <div class="hire">
+    <img src="art/hiring.png" alt="" width="64" height="64" loading="lazy">
+    <div>
+      <h3>Hire people</h3>
+      <p>Set the wage, throw in some shares. They still have to show up.</p>
+    </div>
+  </div>
+
+  <div class="raise" data-seen>
+    <div class="slice" role="img" aria-label="A chicken tender with a tenth of it cut off">
+      <img src="art/tender-90.png" alt="" width="36" height="15" loading="lazy">
+      <img src="art/tender-10.png" alt="" width="36" height="15" loading="lazy">
+    </div>
+    <div>
+      <h3>Raise money</h3>
+      <p>Sell 10% to a friend. They will bring it up forever.</p>
+    </div>
+  </div>
+</section>
+
+<div class="sunset" data-from="1050" data-to="1170" aria-hidden="true"><img src="art/nuggie-coin.png" alt="" width="64" height="64" loading="lazy"></div>
+
+<section class="dusk" data-from="1170" data-to="1380">
+  <div class="sell">
+    <img src="art/invest-stock-up.png" alt="" width="64" height="64" loading="lazy">
+    <h3>Sell your shares</h3>
+    <p>List them, name a price, see who bites.</p>
+  </div>
+  <div class="bought">
+    <img src="art/acquisition-handshake.png" alt="" width="64" height="64" loading="lazy">
+    <h3>Get bought out</h3>
+    <p>Every shareholder gets a cut. Everyone on payroll gets laid off.</p>
+  </div>
+  <div class="broke" data-seen>
+    <h3>Go broke</h3>
+    <p>Miss payroll three days running and the company is gone.</p>
+  </div>
+  <div class="bank">
+    <img src="art/money-printer-inflation.png" alt="" width="64" height="64" loading="lazy">
+    <div>
+      <h3>Mods run the bank</h3>
+      <p>They set the taxes and can print money. Printing makes everyone's savings worth less.</p>
+    </div>
+  </div>
+</section>
+
+<section class="midnight" data-from="1440" data-to="1440">
+  <div class="words">
+    <h2>At midnight, everybody gets paid.</h2>
+    <p>Unless they forgot to clock in.</p>
+  </div>
+  <figure>
+    <div class="receipt">
+      <p class="title">Friday is over</p>
+      <p><b>Employee of the day: @marlow</b></p>
+      <blockquote>There's a goose at the window. It came through the lane in the proper order, behind a blue van, and now it's waiting.</blockquote>
+      <p>They went with "Ask it to pull forward" and got a 5,000 nug tip, before tax.</p>
+      <p class="paid">@marlow, @tibs, @june and @otto got paid <b>17,100 nug</b> between them, before tax.</p>
+      <div class="companies">
+        <p><b>Companies</b></p>
+        <p><b>CRSP</b> made 24,000 nug with 2 workers</p>
+        <p><b>HOLE</b> made 12,000 nug with 1 worker</p>
+      </div>
+    </div>
+    <figcaption>An example. The people are made up. The goose is in the game.</figcaption>
+  </figure>
+  <canvas aria-hidden="true"></canvas>
+</section>
+
+<div class="sunrise" data-from="1500" data-to="1830" aria-hidden="true"><img src="art/nuggie-coin.png" alt="" width="64" height="64" loading="lazy"></div>
+
+<section class="install" id="install" data-from="1860" data-to="1920">
+  <h2>Add it, type&nbsp;/play, done.</h2>
+  <p class="calls"><a class="add" href="https://discord.com/oauth2/authorize?client_id=1510525289191575593&amp;permissions=347136&amp;scope=bot+applications.commands">Add to Discord</a></p>
+  <div class="print">
+    <p>It's free and <a href="https://github.com/whoisjson0/tendies">open source</a>. The money is pretend and there's nothing to buy.</p>
+    <p>There's nothing to set up. It says hello when it joins and posts the day's news after midnight. Mods can move or mute the news with /settings.</p>
+    <p>Days end at midnight Pacific. Regular jobs and the market take weekends off. Odd jobs don't.</p>
+    <p>It asks to see channels, read message history, and send messages with embeds and emoji. It reads messages so the older <code>$</code> commands keep working. It doesn't ask for admin.</p>
+  </div>
+  <img class="nap" src="art/tender.png" alt="" width="36" height="15" loading="lazy">
+</section>
+</main>
+
+<footer>
+  <a href="https://github.com/whoisjson0/tendies">GitHub</a>
+  <a href="https://github.com/whoisjson0/tendies/issues">Report a bug</a>
+  <a href="privacy.html">Privacy</a>
+</footer>
+</body>
+</html>

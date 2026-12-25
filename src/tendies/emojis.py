@@ -6,8 +6,7 @@ the cogs / scheduler / events reference *names* instead of raw IDs — change an
 in one spot and it updates everywhere.
 
 Generic UI affordances the server didn't draw a custom glyph for stay as standard
-unicode on purpose: the ✅ confirmation reaction (custom-emoji reactions need
-extra perms), ⚠️/⛔ warnings, 📅 calendar, 🌙 closed market, 🔒 lock, 🚫 decline.
+unicode on purpose: ⚠️/⛔ warnings, 📅 calendar, 🌙 closed market, 🔒 lock, 🚫 decline.
 
 NOTE: custom emojis do NOT render inside Markdown code blocks, so the aligned
 ``$market`` price table keeps plain-text industry names; emojis are used in embed

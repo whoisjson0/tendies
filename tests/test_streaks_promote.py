@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from tendies import config, money
+from tendies import config, gameday, money
 from tendies.config import STARTING_POOL
 from tendies.errors import BadInput, NotAllowed, NotFound
 from tendies.services import companies, employment
@@ -131,6 +131,64 @@ async def test_milestone_not_reawarded_after_streak_resets(world, monkeypatch):
     r = await employment.clock_in(w.session, w.state, WORKER)
     assert r.streak == 2
     assert r.bonus_milestone == 0  # one-time ever, not re-awarded
+    await w.assert_supply(STARTING_POOL)
+
+
+async def test_first_week_milestones_pay_on_days_three_and_five(world):
+    w = world
+    await _employ_state(w, WORKER)
+    paid = {}
+    for _ in range(10):
+        while w.state.weekday in ("saturday", "sunday"):
+            await w.tick()
+        result = await employment.clock_in(w.session, w.state, WORKER)
+        if result.bonus_gross:
+            paid[result.streak] = (result.bonus_milestone, result.bonus_gross)
+        await w.tick()
+    assert paid == {3: (3, 5_000), 5: (5, 20_000), 10: (10, 25_000)}
+    await w.assert_supply(STARTING_POOL)
+
+
+async def _with_streak(w, streak: int, claimed: int):
+    """A player who clocked in yesterday, mid-streak from before a release."""
+    await _employ_state(w, WORKER)
+    profile = await employment.get_or_create_profile(w.session, w.guild_id, WORKER)
+    profile.clockin_streak = streak
+    profile.last_clockin_day = gameday.business_days_before(w.state.game_day, 1)
+    profile.milestone_claimed = claimed
+    return profile
+
+
+async def test_new_early_milestones_skip_players_past_them(world):
+    w = world
+    profile = await _with_streak(w, streak=12, claimed=10)
+    result = await employment.clock_in(w.session, w.state, WORKER)
+    assert (result.streak, result.bonus_gross) == (13, 0)
+    assert profile.milestone_claimed == 10
+
+
+async def test_a_streak_past_several_milestones_collects_them_together(world):
+    w = world
+    profile = await _with_streak(w, streak=9, claimed=0)
+    result = await employment.clock_in(w.session, w.state, WORKER)
+    assert (result.bonus_milestone, result.bonus_gross) == (10, 50_000)
+    assert await w.wallet(WORKER) == 50_000 - result.bonus_tax
+    assert profile.milestone_claimed == 10
+    await w.assert_supply(STARTING_POOL)
+
+
+async def test_a_milestone_the_pool_cannot_cover_is_paid_later(world):
+    w = world
+    profile = await _with_streak(w, streak=9, claimed=3)
+    spare = w.state.pool_balance - 10_000
+    rich = await w.make_rich(OTHER, spare)
+    result = await employment.clock_in(w.session, w.state, WORKER)
+    assert result.bonus_gross == 0 and profile.milestone_claimed == 3
+    rich.wallet -= spare
+    w.state.pool_balance += spare
+    await w.tick()
+    result = await employment.clock_in(w.session, w.state, WORKER)
+    assert (result.bonus_milestone, result.bonus_gross) == (10, 45_000)
     await w.assert_supply(STARTING_POOL)
 
 

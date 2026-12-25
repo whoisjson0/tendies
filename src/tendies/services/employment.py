@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import config, gameday, money, valuation
 from ..errors import BadInput, GameError, NotFound
+from ..formatting import safe
 from ..lookups import get_employment
 from ..models import (
     Application,
@@ -104,6 +105,9 @@ class ApplyResult:
     title: str
     daily_wage: int
     ticker: str
+    #: the owner should hear about it. False when this player already applied
+    #: here today, so being turned down and reapplying can't ping them again.
+    notify: bool = False
 
 
 async def apply_to_job(
@@ -113,7 +117,7 @@ async def apply_to_job(
     unemployed first); private jobs queue a pending :class:`Application`."""
     job = await session.get(Job, job_id)
     if job is None or not job.open:
-        raise NotFound(f"No open job with ID **{job_id}**.")
+        raise NotFound("That job isn't open any more. See what's open with `/jobs`.")
     company = await session.get(Company, job.company_id)
     # §16: job ids are a global autoincrement, so without the guild check a
     # player could apply to (and join) another guild's payroll and hold two jobs.
@@ -122,21 +126,21 @@ async def apply_to_job(
         or not company.active
         or company.guild_id != state.guild_id
     ):
-        raise NotFound(f"No open job with ID **{job_id}**.")
+        raise NotFound("That job isn't open any more. See what's open with `/jobs`.")
 
     # An owner can't be their own employee: self-hiring is the cheap route to a
     # self-dealt equity grant and a company-funded wage (§9).
     if not company.is_state and company.owner_id == user_id:
         raise BadInput(
-            f"You own **{company.ticker}** — you can't work for your own company."
+            f"You own **{company.ticker}**, so you can't work there."
         )
 
     if company.is_state:
         existing = await get_employment(session, state.guild_id, user_id)
         if existing is not None:
             raise GameError(
-                "You already have a job — quit it first with `$quit` before "
-                "taking a state job."
+                "You already have a job. Use **Leave job** on your **/play** card "
+                "first, then take this one."
             )
         employment = Employment(
             company_id=company.id,
@@ -177,9 +181,19 @@ async def apply_to_job(
     ).scalars().first()
     if pending is not None:
         raise BadInput(
-            f"You already have a pending application for **{company.ticker}** — "
-            f"{job.title}."
+            f"You already applied to **{company.ticker}** as "
+            f"**{safe(job.title)}**."
         )
+    earlier = await session.scalar(
+        select(Application.id)
+        .join(Job, Application.job_id == Job.id)
+        .where(
+            Job.company_id == company.id,
+            Application.user_id == user_id,
+            Application.applied_at == state.game_day,
+        )
+        .limit(1)
+    )
     session.add(
         Application(
             job_id=job.id,
@@ -195,6 +209,7 @@ async def apply_to_job(
         title=job.title,
         daily_wage=job.daily_wage,
         ticker=company.ticker,
+        notify=earlier is None,
     )
 
 
@@ -224,16 +239,19 @@ async def clock_in(
     the employer's production. Closed on weekends; unemployed players can't.
 
     Also advances the player's clock-in streak and pays any newly-reached,
-    one-time streak milestone bonus (from the pool, taxed like a wage).
+    one-time streak milestone bonus (from the pool, taxed like a wage). Usually
+    that is one milestone; a streak that was already past several unclaimed ones
+    gets them together, reported as the highest day with the summed bonus.
     """
     if not gameday.is_business_day(state.game_day):
         raise BadInput(
-            "The market is closed — it's the weekend. No clocking in until Monday."
+            "It's the weekend, so there's no clocking in until Monday. "
+            "There's a side gig for you in `/play`."
         )
     employment = await get_employment(session, state.guild_id, user_id)
     if employment is None:
         raise NotFound(
-            "You're not employed. Find a job with `$jobs` and `$apply <job_id>`."
+            "You're not employed. Pick a job with `/jobs`, then `/clockin`."
         )
     company = await session.get(Company, employment.company_id)
     company_name = company.name if company else ""
@@ -274,10 +292,12 @@ async def clock_in(
             gross, tax = await money.pay_bonus(
                 session, state, user, amount, today, note=f"{days}-day streak"
             )
-            if gross > 0:
-                profile.milestone_claimed = days
-                bonus_gross, bonus_tax, bonus_milestone = gross, tax, days
-            break  # streak grows by one per day, so at most one new milestone
+            if gross <= 0:
+                break  # the pool is short: leave this one for a later clock-in
+            profile.milestone_claimed = days
+            bonus_gross += gross
+            bonus_tax += tax
+            bonus_milestone = days
 
     return ClockResult(
         company_name=company_name,
@@ -359,7 +379,7 @@ async def clock_out(
     """Clock out for the day. Returns the company name. Unemployed → NotFound."""
     employment = await get_employment(session, state.guild_id, user_id)
     if employment is None:
-        raise NotFound("You're not employed, so there's nothing to clock out of.")
+        raise NotFound("You don't have a job, so there's nothing to clock out of.")
     employment.clocked_in = False
     company = await session.get(Company, employment.company_id)
     return company.name if company else ""
@@ -386,12 +406,12 @@ async def _resolve_employment(
     """The user's employment, optionally constrained to a given company ticker."""
     employment = await get_employment(session, state.guild_id, user_id)
     if employment is None:
-        raise NotFound("You're not employed anywhere.")
+        raise NotFound("You don't have a job to leave.")
     if ticker is not None:
         company = await session.get(Company, employment.company_id)
         if company is None or company.ticker.upper() != ticker.strip().upper():
             raise NotFound(
-                f"You don't work at **{ticker.strip().upper()}**."
+                f"You don't work at **{safe(ticker.strip().upper(), 12)}**."
             )
     return employment
 
@@ -406,8 +426,8 @@ async def employment_summary(
     employment = await _resolve_employment(session, state, user_id, ticker)
     if employment.clocked_in:
         raise GameError(
-            "You're clocked in today. Finish today's tick before quitting so your "
-            "earned wage is paid, or `$clockout` first to forfeit today's shift."
+            "You're clocked in, so today's wage is still coming. Leave after the day "
+            "closes, or give the wage up with **Clock out** on your **/play** card first."
         )
     company = await session.get(Company, employment.company_id)
     job = await session.get(Job, employment.job_id)
@@ -462,8 +482,8 @@ async def quit_job(
     employment = await _resolve_employment(session, state, user_id, ticker)
     if employment.clocked_in:
         raise GameError(
-            "You're clocked in today. Finish today's tick before quitting so your "
-            "earned wage is paid, or `$clockout` first to forfeit today's shift."
+            "You're clocked in, so today's wage is still coming. Leave after the day "
+            "closes, or give the wage up with **Clock out** on your **/play** card first."
         )
     company = await session.get(Company, employment.company_id)
     company_name = company.name if company else ""

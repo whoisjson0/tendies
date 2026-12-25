@@ -1,0 +1,1221 @@
+{
+ "jobs": {
+  "Fry Cook": [
+   {
+    "id": "fry-timer",
+    "prompt": "The fryer timer has started beeping to a rhythm. The new hire is nodding along and has stopped bagging fries.",
+    "choices": [
+     {
+      "label": "Reset the timer",
+      "outcomes": [
+       {
+        "weight": 65,
+        "tip": 1500,
+        "text": "The beeping stops. The new hire goes quiet for a while, but the fries go out on time and the counter tips are steady."
+       },
+       {
+        "weight": 35,
+        "tip": 1100,
+        "text": "It comes back slower. You work the whole lunch rush at that tempo and nobody can say why they feel sleepy."
+       }
+      ]
+     },
+     {
+      "label": "Cook to the beat",
+      "outcomes": [
+       {
+        "weight": 45,
+        "tip": 3200,
+        "text": "Every basket comes up on the downbeat. A man at the counter pays for his meal and then again for the show."
+       },
+       {
+        "weight": 55,
+        "tip": 100,
+        "text": "You fall half a beat behind and two baskets go dark. One customer says he prefers them that way and leaves a coin."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "fry-eleven",
+    "prompt": "A customer opens his ten-piece box at the counter and counts eleven. He wants to know whose nugget it is.",
+    "choices": [
+     {
+      "label": "Tell him it's his",
+      "outcomes": [
+       {
+        "weight": 70,
+        "tip": 1400,
+        "text": "He nods like a man who has won a small court case, and tips you for the ruling."
+       },
+       {
+        "weight": 30,
+        "tip": 1700,
+        "text": "He eats that one first in case you change your mind, then empties his change onto the tray."
+       }
+      ]
+     },
+     {
+      "label": "Take it back",
+      "outcomes": [
+       {
+        "weight": 40,
+        "tip": 3400,
+        "text": "He respects this. \"Somebody still has standards,\" he says, and folds a bill into the jar."
+       },
+       {
+        "weight": 60,
+        "tip": 200,
+        "text": "He hands it over very slowly. The line has taken his side, and the jar shows it."
+       }
+      ]
+     },
+     {
+      "label": "Offer to split it",
+      "outcomes": [
+       {
+        "weight": 50,
+        "tip": 2500,
+        "text": "You cut it with a plastic knife. This takes four minutes, and he tips you for the care."
+       },
+       {
+        "weight": 50,
+        "tip": 400,
+        "text": "It comes out about sixty-forty. He takes the sixty and you both know."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "fry-no-salt",
+    "prompt": "The man who orders fries with no salt at 2:10 every day is at the counter. It's 2:10. You have just salted the entire batch.",
+    "choices": [
+     {
+      "label": "Drop a fresh basket",
+      "outcomes": [
+       {
+        "weight": 75,
+        "tip": 1400,
+        "text": "He spends the three minutes reading the allergy poster. He tips the usual, which he has counted out in advance."
+       },
+       {
+        "weight": 25,
+        "tip": 1700,
+        "text": "The wait makes him late for something. He seems pleased to have an excuse, and he pays you for it."
+       }
+      ]
+     },
+     {
+      "label": "Shake the salt off and hope",
+      "outcomes": [
+       {
+        "weight": 30,
+        "tip": 4700,
+        "text": "He eats one and tells you they've never been this good. He has been coming here for six years."
+       },
+       {
+        "weight": 70,
+        "tip": 0,
+        "text": "He tastes one, closes the bag and sets it back on the counter. He'll be here tomorrow at 2:10 as well."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "fry-inspector",
+    "prompt": "The health inspector is standing in front of the ice machine. Nobody on this shift has ever seen it opened.",
+    "choices": [
+     {
+      "label": "Open it for her",
+      "outcomes": [
+       {
+        "weight": 35,
+        "tip": 4400,
+        "text": "It's spotless. Somebody has been cleaning it in secret for years, and the manager thanks you in cash."
+       },
+       {
+        "weight": 65,
+        "tip": 0,
+        "text": "There's one mitten in there. She writes for a long time and asks how you spell your last name."
+       }
+      ]
+     },
+     {
+      "label": "Offer her a coffee",
+      "outcomes": [
+       {
+        "weight": 60,
+        "tip": 2000,
+        "text": "She hasn't sat down since breakfast. She writes \"fine\" and pays for the coffee, which was free."
+       },
+       {
+        "weight": 40,
+        "tip": 500,
+        "text": "She drinks it in front of the ice machine without looking away. She does leave something for the cup."
+       }
+      ]
+     },
+     {
+      "label": "Say you only do fries",
+      "outcomes": [
+       {
+        "weight": 60,
+        "tip": 1500,
+        "text": "She asks to see the fries, then. The fries hold up, and she buys a large."
+       },
+       {
+        "weight": 40,
+        "tip": 1100,
+        "text": "The shift lead gets called over instead. You cover the register and keep what's in the jar."
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "Drive-Thru Attendant": [
+   {
+    "id": "drive-trash-can",
+    "prompt": "A driver has been giving his order to the trash can for two minutes. He's on to desserts.",
+    "choices": [
+     {
+      "label": "Walk out with a notepad",
+      "outcomes": [
+       {
+        "weight": 65,
+        "tip": 1500,
+        "text": "You stand beside the can and write it all down. He tips you and doesn't bring it up."
+       },
+       {
+        "weight": 35,
+        "tip": 1100,
+        "text": "He has to start again from the drinks. He's changed his mind about most of it, but he's decent about it."
+       }
+      ]
+     },
+     {
+      "label": "Answer from behind the can",
+      "outcomes": [
+       {
+        "weight": 35,
+        "tip": 4600,
+        "text": "\"Any sauce with that?\" He never finds out. He says the service here is better than at the window and pays like it."
+       },
+       {
+        "weight": 65,
+        "tip": 0,
+        "text": "The lid drops on your hand mid-sentence and you say a word. He drives off without the sundae."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "drive-goose",
+    "prompt": "There's a goose at the window. It came through the lane in the proper order, behind a blue van, and now it's waiting.",
+    "choices": [
+     {
+      "label": "Hand it a plain bun",
+      "outcomes": [
+       {
+        "weight": 60,
+        "tip": 1900,
+        "text": "It takes the bun and leaves by the exit. The woman behind it has filmed the whole thing and tips you for your part."
+       },
+       {
+        "weight": 40,
+        "tip": 600,
+        "text": "It's back in five minutes with three more. A driver stuck behind them buys a round of buns to speed things up."
+       }
+      ]
+     },
+     {
+      "label": "Ask it to pull forward",
+      "outcomes": [
+       {
+        "weight": 30,
+        "tip": 5000,
+        "text": "It pulls forward. Six drivers saw that, and every one of them puts something in the jar."
+       },
+       {
+        "weight": 70,
+        "tip": 0,
+        "text": "You lose ten minutes and the foam off your headset. The van comes back to ask if everything is all right."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "drive-wedding",
+    "prompt": "Your headset is picking up a wedding DJ from somewhere nearby. He's about to introduce the speeches.",
+    "choices": [
+     {
+      "label": "Take orders between speeches",
+      "outcomes": [
+       {
+        "weight": 70,
+        "tip": 1700,
+        "text": "The best man has very little to say and you clear nine cars while he looks for his notes. Good steady tips."
+       },
+       {
+        "weight": 30,
+        "tip": 800,
+        "text": "The bride's father goes long. Three people get the wrong drink and one of them tips you anyway."
+       }
+      ]
+     },
+     {
+      "label": "Put the wedding on the speaker",
+      "outcomes": [
+       {
+        "weight": 40,
+        "tip": 3800,
+        "text": "The whole lane goes quiet for the vows. A man in a pickup wipes his eyes and tells you to keep the change."
+       },
+       {
+        "weight": 60,
+        "tip": 0,
+        "text": "The DJ goes straight to a slideshow. Four cars listen to people laughing at pictures they can't see, then leave."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "drive-coins",
+    "prompt": "A driver is paying for a family meal in small coins. He'd like you to count out loud so it's fair to both of you.",
+    "choices": [
+     {
+      "label": "Count every coin",
+      "outcomes": [
+       {
+        "weight": 70,
+        "tip": 1300,
+        "text": "It's exact. He never doubted it, he says, and gives you a second bag of coins as a thank-you."
+       },
+       {
+        "weight": 30,
+        "tip": 1900,
+        "text": "You lose your place at two hundred and he starts you off again, kindly. The kids in the back tip you too."
+       }
+      ]
+     },
+     {
+      "label": "Weigh the bag in your hand and nod",
+      "outcomes": [
+       {
+        "weight": 40,
+        "tip": 3500,
+        "text": "He was hoping someone would do that. He's impressed, and he leaves the bag for you."
+       },
+       {
+        "weight": 60,
+        "tip": 200,
+        "text": "You're short by quite a lot. He finds a little extra in the ashtray but the mood has changed."
+       }
+      ]
+     },
+     {
+      "label": "Let the kids count it",
+      "outcomes": [
+       {
+        "weight": 50,
+        "tip": 2300,
+        "text": "They do it in under a minute, in unison. Their father is so proud that he tips on the total."
+       },
+       {
+        "weight": 50,
+        "tip": 600,
+        "text": "The youngest one eats a button that was in with the coins. Everyone's fine. The tip is mostly an apology."
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "Sauce Specialist": [
+   {
+    "id": "sauce-notepad",
+    "prompt": "A man in sunglasses asks what's in the orange sauce. He has a notepad with ORANGE SAUCE already written at the top.",
+    "choices": [
+     {
+      "label": "Say it's a secret",
+      "outcomes": [
+       {
+        "weight": 70,
+        "tip": 1500,
+        "text": "He writes \"secret\" and underlines it. He buys six tubs to continue his research and tips on all of them."
+       },
+       {
+        "weight": 30,
+        "tip": 1200,
+        "text": "He asks if there's orange in it. You say nothing, and he pays you for the look on your face."
+       }
+      ]
+     },
+     {
+      "label": "Give him a wrong recipe",
+      "outcomes": [
+       {
+        "weight": 35,
+        "tip": 4500,
+        "text": "He comes back at closing with a batch made from your list. It's better than yours, and he pays you for the idea."
+       },
+       {
+        "weight": 65,
+        "tip": 0,
+        "text": "He reads it back to you out loud. The third ingredient was \"wall.\" He puts the cap back on his pen and goes."
+       }
+      ]
+     },
+     {
+      "label": "Ask what he has so far",
+      "outcomes": [
+       {
+        "weight": 50,
+        "tip": 2400,
+        "text": "He has \"orange\" and \"sauce.\" You tell him he's close, and he tips you for the encouragement."
+       },
+       {
+        "weight": 50,
+        "tip": 500,
+        "text": "He turns out to have eleven pages. Your break is over by page four, but he does leave something for your time."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "sauce-pump",
+    "prompt": "The barbecue pump has been set to double since this morning. Nobody has complained. Several people have come back.",
+    "choices": [
+     {
+      "label": "Fix the pump",
+      "outcomes": [
+       {
+        "weight": 70,
+        "tip": 1500,
+        "text": "Sales go back to normal. One regular says it tasted braver earlier, but he tips the same as always."
+       },
+       {
+        "weight": 30,
+        "tip": 1200,
+        "text": "It now gives exactly one portion with a small sigh at the end. Customers seem to like the sigh."
+       }
+      ]
+     },
+     {
+      "label": "Leave it until closing",
+      "outcomes": [
+       {
+        "weight": 45,
+        "tip": 3300,
+        "text": "The regulars have told their friends. By six there's a line for napkins alone, and the jar is full."
+       },
+       {
+        "weight": 55,
+        "tip": 200,
+        "text": "You run out at half past one. The last tub goes to two brothers who won't be speaking for a while."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "sauce-suit",
+    "prompt": "A couple wants forty tubs of honey mustard for their wedding. First they need to know if it goes with a gray suit.",
+    "choices": [
+     {
+      "label": "Hold a tub up to the jacket",
+      "outcomes": [
+       {
+        "weight": 60,
+        "tip": 2000,
+        "text": "It does. They both go a bit quiet, and he says he hadn't felt nervous until now. Lovely tip."
+       },
+       {
+        "weight": 40,
+        "tip": 500,
+        "text": "The lid wasn't on properly. The suit was a rental, and they're being very good about it."
+       }
+      ]
+     },
+     {
+      "label": "Talk them into sweet and sour",
+      "outcomes": [
+       {
+        "weight": 30,
+        "tip": 4800,
+        "text": "The bride's mother cries when she sees the color. You're invited, and you're also paid."
+       },
+       {
+        "weight": 70,
+        "tip": 0,
+        "text": "They leave to talk it over in the car. You can see them talking it over in the car for quite some time."
+       }
+      ]
+     },
+     {
+      "label": "Ring up the forty tubs",
+      "outcomes": [
+       {
+        "weight": 75,
+        "tip": 1400,
+        "text": "They carry them out in a baby carriage they've bought ahead of time, and tip you for the lids."
+       },
+       {
+        "weight": 25,
+        "tip": 1700,
+        "text": "They come back for ten more. An uncle has confirmed."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "sauce-mild",
+    "prompt": "Last night's shift left two identical tubs labeled MILD and NOT MILD, with an arrow drawn exactly between them.",
+    "choices": [
+     {
+      "label": "Taste both",
+      "outcomes": [
+       {
+        "weight": 55,
+        "tip": 2100,
+        "text": "The left one is mild. You find this out second. Customers tip you out of concern."
+       },
+       {
+        "weight": 45,
+        "tip": 700,
+        "text": "They're both mild. You spend an hour not trusting it, and lunch is slow, but the jar isn't empty."
+       }
+      ]
+     },
+     {
+      "label": "Serve both as \"medium\"",
+      "outcomes": [
+       {
+        "weight": 40,
+        "tip": 3600,
+        "text": "Half the customers call it subtle and the other half call it bold. Everybody feels consulted, and they tip."
+       },
+       {
+        "weight": 60,
+        "tip": 0,
+        "text": "A man who asked for mild is lying down in booth three. He's all right. He'd like to be left alone."
+       }
+      ]
+     },
+     {
+      "label": "Mix the two together",
+      "outcomes": [
+       {
+        "weight": 80,
+        "tip": 1300,
+        "text": "It's just sauce now. People dip things in it and get on with their day, and the tips are what they always are."
+       },
+       {
+        "weight": 20,
+        "tip": 1900,
+        "text": "It's the best thing on the counter. Nobody wrote down the amounts, so you enjoy it while it lasts."
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "Pothole Tech": [
+   {
+    "id": "pothole-birthday",
+    "prompt": "The pothole on Cutler Street has a birthday cake in it. It turns nine today, and the residents ask if you'll wait for the song.",
+    "choices": [
+     {
+      "label": "Stay for the song",
+      "outcomes": [
+       {
+        "weight": 65,
+        "tip": 1700,
+        "text": "You get a corner piece and an envelope. They've been collecting since it was seven."
+       },
+       {
+        "weight": 35,
+        "tip": 900,
+        "text": "There's a second verse, about the axles. You fill the hole at dusk and they pay you out of the party bags."
+       }
+      ]
+     },
+     {
+      "label": "Start filling it now",
+      "outcomes": [
+       {
+        "weight": 40,
+        "tip": 3300,
+        "text": "A man in a dented hatchback has waited nine years for this. He gives you what he'd set aside for his next tire."
+       },
+       {
+        "weight": 60,
+        "tip": 200,
+        "text": "You pour the asphalt in total silence. A child hands you a coin and asks you to leave."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "pothole-lemonade",
+    "prompt": "You have asphalt for one hole. There are two holes, and beside each one stands a homeowner holding out a lemonade.",
+    "choices": [
+     {
+      "label": "Fill the deeper one",
+      "outcomes": [
+       {
+        "weight": 75,
+        "tip": 1400,
+        "text": "The other homeowner measures them both and has to agree. She lets you keep the lemonade, and he tips you."
+       },
+       {
+        "weight": 25,
+        "tip": 1800,
+        "text": "It's deeper than it looked and takes everything you've got. The whole house comes out to shake your hand."
+       }
+      ]
+     },
+     {
+      "label": "Flip a coin for it",
+      "outcomes": [
+       {
+        "weight": 45,
+        "tip": 3300,
+        "text": "The coin goes down the second hole. They both take that as a sign, and the winner pays generously."
+       },
+       {
+        "weight": 55,
+        "tip": 100,
+        "text": "The loser asks for best of three, then best of five. By then the asphalt has set in the truck."
+       }
+      ]
+     },
+     {
+      "label": "Do half of each",
+      "outcomes": [
+       {
+        "weight": 50,
+        "tip": 2300,
+        "text": "They're both shallow now. The two of them get talking about it and go in together on your tip."
+       },
+       {
+        "weight": 50,
+        "tip": 600,
+        "text": "You've made two smaller holes. Each homeowner gives you about half of what you'd expect."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "pothole-tomatoes",
+    "prompt": "Somebody has planted tomatoes in the hole on Ferry Road. They're doing well. There's a little fence.",
+    "choices": [
+     {
+      "label": "Dig them up and repot them",
+      "outcomes": [
+       {
+        "weight": 65,
+        "tip": 1600,
+        "text": "The gardener arrives halfway through with her own trowel. She pays you for the labor and corrects your grip."
+       },
+       {
+        "weight": 35,
+        "tip": 1100,
+        "text": "They sulk in the pot, but they'll live. A neighbor who has been driving around them slips you something."
+       }
+      ]
+     },
+     {
+      "label": "Pave neatly around them",
+      "outcomes": [
+       {
+        "weight": 35,
+        "tip": 4300,
+        "text": "It's on the front of the local paper by noon, and the street takes up a collection for you. The tomatoes get a quote."
+       },
+       {
+        "weight": 65,
+        "tip": 0,
+        "text": "Your supervisor drives out to look. He looks for a long time, then asks where you think a wheel goes."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "pothole-cones",
+    "prompt": "There's a traffic cone at the bottom of the hole you've come to fill. When you lift it out, there's another cone under it.",
+    "choices": [
+     {
+      "label": "Keep pulling up cones",
+      "outcomes": [
+       {
+        "weight": 30,
+        "tip": 5000,
+        "text": "The ninth one has \"PROPERTY OF HARBOR TOWNSHIP, REWARD\" stamped on it. They've been looking for these."
+       },
+       {
+        "weight": 70,
+        "tip": 0,
+        "text": "You're at fourteen when the light goes. The hole is much deeper now and somebody will have to come and fill it."
+       }
+      ]
+     },
+     {
+      "label": "Fill it, cones and all",
+      "outcomes": [
+       {
+        "weight": 70,
+        "tip": 1500,
+        "text": "It's the firmest patch on the street. A bus goes over it and the driver gives you a thumbs-up and his change."
+       },
+       {
+        "weight": 30,
+        "tip": 1100,
+        "text": "A small orange tip is still showing. The locals find it handy for giving directions and chip in for the work."
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "Sanitation Worker": [
+   {
+    "id": "sanitation-lamp",
+    "prompt": "A man runs after the truck in his socks. He threw out a lamp this morning, and his wife has just asked where the lamp is.",
+    "choices": [
+     {
+      "label": "Dig for the lamp",
+      "outcomes": [
+       {
+        "weight": 60,
+        "tip": 2000,
+        "text": "It's under a rug that he also shouldn't have thrown out. He pays you for the lamp and twice for the rug."
+       },
+       {
+        "weight": 40,
+        "tip": 400,
+        "text": "You find the shade. He holds it for a moment, thanks you and walks home slowly."
+       }
+      ]
+     },
+     {
+      "label": "Offer him a different lamp",
+      "outcomes": [
+       {
+        "weight": 35,
+        "tip": 4400,
+        "text": "She likes it more. She tells him he has finally developed some taste, and he runs back out with cash."
+       },
+       {
+        "weight": 65,
+        "tip": 0,
+        "text": "It's the lamp she threw out last week. You can hear the conversation from the next street."
+       }
+      ]
+     },
+     {
+      "label": "Tell him to just own up",
+      "outcomes": [
+       {
+        "weight": 75,
+        "tip": 1400,
+        "text": "He practices it on you twice, and goes in. He comes out again with a tip and one shoe on."
+       },
+       {
+        "weight": 25,
+        "tip": 1600,
+        "text": "She hated it too. They wave from the window and send the kid out with an envelope."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "sanitation-piano",
+    "prompt": "Number 14 has left a piano at the curb. The note taped to it says \"small items.\"",
+    "choices": [
+     {
+      "label": "Take it apart",
+      "outcomes": [
+       {
+        "weight": 70,
+        "tip": 1700,
+        "text": "You take it away in eleven small items, as described. The owner watches the last pedal go and tips you."
+       },
+       {
+        "weight": 30,
+        "tip": 800,
+        "text": "You get as far as the lid before a neighbor asks if he can have the rest. He gives you a little for the lid."
+       }
+      ]
+     },
+     {
+      "label": "Play it first",
+      "outcomes": [
+       {
+        "weight": 40,
+        "tip": 3600,
+        "text": "You know one song. It turns out to be enough, and people come out onto their porches with change."
+       },
+       {
+        "weight": 60,
+        "tip": 0,
+        "text": "Three keys work and they're next to each other. Number 14 comes out and asks if you could take it now, please."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "sanitation-raccoon",
+    "prompt": "A raccoon is asleep in the bakery's bin. It has flour on its nose and looks like it's had a longer week than you have.",
+    "choices": [
+     {
+      "label": "Let it sleep",
+      "outcomes": [
+       {
+        "weight": 70,
+        "tip": 1500,
+        "text": "You do the rest of the street and come back. It has gone, and the baker leaves you something for being decent."
+       },
+       {
+        "weight": 30,
+        "tip": 1100,
+        "text": "It's still there at the end of the shift. You leave the lid open a crack, and the baker tips you in coins and rolls."
+       }
+      ]
+     },
+     {
+      "label": "Tip the bin very, very gently",
+      "outcomes": [
+       {
+        "weight": 45,
+        "tip": 3400,
+        "text": "It slides out onto a flour sack without waking up. The baker saw your hands and pays you like a surgeon."
+       },
+       {
+        "weight": 55,
+        "tip": 0,
+        "text": "It wakes up. You're both upset about it. You finish the street with one glove."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "sanitation-sweeper",
+    "prompt": "The street sweeper only turns left today. You have the whole market square to do before the stalls open.",
+    "choices": [
+     {
+      "label": "Do it all in left turns",
+      "outcomes": [
+       {
+        "weight": 70,
+        "tip": 1500,
+        "text": "You finish in a tight spiral with the sweeper parked in the middle. The stallholders tip you for the pattern."
+       },
+       {
+        "weight": 30,
+        "tip": 1200,
+        "text": "It takes three laps for every corner. You learn the fish man's name, and his children's, and he pays you."
+       }
+      ]
+     },
+     {
+      "label": "Drive the route in reverse",
+      "outcomes": [
+       {
+        "weight": 35,
+        "tip": 4200,
+        "text": "Backwards, it only turns right. You're done early for the first time in your life, and the cheese stall is grateful."
+       },
+       {
+        "weight": 65,
+        "tip": 100,
+        "text": "The beeping wakes up the whole square. One man throws you a coin, though he does throw it quite hard."
+       }
+      ]
+     },
+     {
+      "label": "Get a broom",
+      "outcomes": [
+       {
+        "weight": 60,
+        "tip": 1700,
+        "text": "An older sweeper sees you and joins in with her own broom. The stallholders pay you both without being asked."
+       },
+       {
+        "weight": 40,
+        "tip": 1000,
+        "text": "You do the half that people look at. The early stalls tip, and the later ones have a view of the other half."
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "Mail Carrier": [
+   {
+    "id": "mail-glove",
+    "prompt": "The dog at number 9 isn't barking. It's sitting at the gate with the glove you lost in March, holding it out to you.",
+    "choices": [
+     {
+      "label": "Take the glove",
+      "outcomes": [
+       {
+        "weight": 45,
+        "tip": 3300,
+        "text": "It lets go. The owner has watched this feud for two years from the window, and she comes out with cash."
+       },
+       {
+        "weight": 55,
+        "tip": 100,
+        "text": "It didn't mean the whole glove. You leave with a thumb, and the owner gives you something toward a new one."
+       }
+      ]
+     },
+     {
+      "label": "Let the dog keep it",
+      "outcomes": [
+       {
+        "weight": 70,
+        "tip": 1500,
+        "text": "It takes the glove back to its bed, where the other one is. The owner tips you and doesn't explain."
+       },
+       {
+        "weight": 30,
+        "tip": 1200,
+        "text": "It follows you for the rest of the route, carrying it. People tip more when there's a dog."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "mail-postcard",
+    "prompt": "A postcard on your route says only \"He knows. Sell the boat.\" The house number is smudged. It's either 31 or 37.",
+    "choices": [
+     {
+      "label": "Try number 31",
+      "outcomes": [
+       {
+        "weight": 60,
+        "tip": 2000,
+        "text": "The man reads it, goes pale and tips you well. As you leave, you notice the trailer in the driveway."
+       },
+       {
+        "weight": 40,
+        "tip": 500,
+        "text": "She has never owned a boat, but now she's wondering who has. She gives you a little to keep her posted."
+       }
+      ]
+     },
+     {
+      "label": "Try number 37",
+      "outcomes": [
+       {
+        "weight": 35,
+        "tip": 4500,
+        "text": "\"What boat?\" he says, much too fast, and hands you everything in his wallet."
+       },
+       {
+        "weight": 65,
+        "tip": 0,
+        "text": "He asks you in to explain. There are four relatives at the table and they all want to know about the boat."
+       }
+      ]
+     },
+     {
+      "label": "Ask on the street who has a boat",
+      "outcomes": [
+       {
+        "weight": 55,
+        "tip": 1700,
+        "text": "Six people point at 31. You deliver it there, and one of the six tips you for the best morning in weeks."
+       },
+       {
+        "weight": 45,
+        "tip": 900,
+        "text": "Now everyone knows. 31 and 37 both have the curtains shut, but the woman at 34 is very appreciative."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "mail-sister",
+    "prompt": "A boy at number 22 is trying to mail his little sister. She's sitting in an open box and he's put on a lot of stamps.",
+    "choices": [
+     {
+      "label": "Deliver her to Grandma's, two doors up",
+      "outcomes": [
+       {
+        "weight": 60,
+        "tip": 2100,
+        "text": "Grandma signs for her. She says it's the first thing that's come on time all month, and tips you."
+       },
+       {
+        "weight": 40,
+        "tip": 400,
+        "text": "Grandma's out. You take the box back with a \"sorry we missed you\" card, and the boy pays you in stamps."
+       }
+      ]
+     },
+     {
+      "label": "Tell him she's over the weight limit",
+      "outcomes": [
+       {
+        "weight": 75,
+        "tip": 1400,
+        "text": "He sends her inside to take off her boots. You get away while he's finding the scale, and their dad tips you."
+       },
+       {
+        "weight": 25,
+        "tip": 1800,
+        "text": "She's outraged on her own behalf and wants a second weighing. Their mother pays you for the ten quiet minutes."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "mail-keep-dry",
+    "prompt": "The parcel says KEEP DRY on one side and KEEP MOIST on the other. It has been raining since seven.",
+    "choices": [
+     {
+      "label": "Keep it dry",
+      "outcomes": [
+       {
+        "weight": 70,
+        "tip": 1500,
+        "text": "It's a sweater. The other label was for somebody's fern, which you delivered yesterday. The sweater man tips."
+       },
+       {
+        "weight": 30,
+        "tip": 1200,
+        "text": "She opens it and waters it immediately, but thanks you for the thought and pays for it."
+       }
+      ]
+     },
+     {
+      "label": "Carry it with one side in the rain",
+      "outcomes": [
+       {
+        "weight": 40,
+        "tip": 3700,
+        "text": "You walk two miles at an angle. The customer checks both sides, then goes to get her purse."
+       },
+       {
+        "weight": 60,
+        "tip": 0,
+        "text": "The box gives out by the mailbox. It was a jigsaw of the ocean, and now it's more so."
+       }
+      ]
+     },
+     {
+      "label": "Ring ahead and ask",
+      "outcomes": [
+       {
+        "weight": 55,
+        "tip": 1900,
+        "text": "He's never been asked before. He talks for a while about the moss, and tips you when you get there."
+       },
+       {
+        "weight": 45,
+        "tip": 700,
+        "text": "He isn't sure either. You both stand on the porch looking at it, and he gives you something for the company."
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "Sorting Clerk": [
+   {
+    "id": "sorting-purring",
+    "prompt": "A parcel on belt four is purring. The customs form says \"kitchen parts.\"",
+    "choices": [
+     {
+      "label": "Open it and look",
+      "outcomes": [
+       {
+        "weight": 60,
+        "tip": 1900,
+        "text": "It's a hand mixer that switched itself on in Tuesday's sort. The sender is so relieved that he wires a tip."
+       },
+       {
+        "weight": 40,
+        "tip": 700,
+        "text": "It's kitchen parts. The purring is coming from the belt. Maintenance gives you a finder's fee, such as it is."
+       }
+      ]
+     },
+     {
+      "label": "Move it next to the heater",
+      "outcomes": [
+       {
+        "weight": 40,
+        "tip": 3600,
+        "text": "The purring gets louder. The whole crew has lunch over there, and somebody passes a hat around for you."
+       },
+       {
+        "weight": 60,
+        "tip": 0,
+        "text": "It stops purring. Nobody says anything, but nobody sits with you at lunch either."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "sorting-next-door",
+    "prompt": "You've got forty identical letters, all from one house and all to the house next door to it.",
+    "choices": [
+     {
+      "label": "Send them the usual way",
+      "outcomes": [
+       {
+        "weight": 75,
+        "tip": 1400,
+        "text": "They go out via the regional hub, two counties over. The sender pays the handling and adds something for you."
+       },
+       {
+        "weight": 25,
+        "tip": 1700,
+        "text": "They arrive over six weeks, a few at a time. The neighbor says it felt like being courted, and tips the depot."
+       }
+      ]
+     },
+     {
+      "label": "Walk them over after work",
+      "outcomes": [
+       {
+        "weight": 40,
+        "tip": 3700,
+        "text": "They're all invitations to the same barbecue. You're handed a plate and an envelope at the gate."
+       },
+       {
+        "weight": 60,
+        "tip": 100,
+        "text": "They're all about the hedge. He reads every one while you stand there, then gives you the change in his pocket."
+       }
+      ]
+     },
+     {
+      "label": "Put them in one big envelope",
+      "outcomes": [
+       {
+        "weight": 50,
+        "tip": 2400,
+        "text": "The neighbor writes back in one big envelope. They both credit you, and they both pay."
+       },
+       {
+        "weight": 50,
+        "tip": 500,
+        "text": "The sender wanted it to feel like forty letters. He pays you for one."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "sorting-backwards",
+    "prompt": "The belt has started running backwards. This morning's parcels are coming back to you one at a time, in order.",
+    "choices": [
+     {
+      "label": "Unsort them",
+      "outcomes": [
+       {
+        "weight": 65,
+        "tip": 1600,
+        "text": "By three you've undone the whole day and the belt rights itself. The night crew thinks you're a genius and tips."
+       },
+       {
+        "weight": 35,
+        "tip": 1000,
+        "text": "You find two mistakes from this morning. Nobody else saw them, and the supervisor thanks you for the honesty."
+       }
+      ]
+     },
+     {
+      "label": "Run around and work from the other end",
+      "outcomes": [
+       {
+        "weight": 45,
+        "tip": 3400,
+        "text": "It's your best hour on record. The supervisor times you twice and pays a bonus from the cookie tin."
+       },
+       {
+        "weight": 55,
+        "tip": 0,
+        "text": "The belt changes its mind while you're running. You spend the shift one end behind."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "sorting-big-dave",
+    "prompt": "A parcel is addressed to \"Big Dave, the house with the door.\" Eleven clerks have initialed it and passed it on.",
+    "choices": [
+     {
+      "label": "Initial it and pass it on",
+      "outcomes": [
+       {
+        "weight": 80,
+        "tip": 1300,
+        "text": "You're number twelve. The clerks run a small pool on how long it stays in the building, and you get a cut."
+       },
+       {
+        "weight": 20,
+        "tip": 2100,
+        "text": "It comes back around at four with one more set of initials, and they're Dave's. He's left you all something."
+       }
+      ]
+     },
+     {
+      "label": "Look up every Dave",
+      "outcomes": [
+       {
+        "weight": 50,
+        "tip": 2700,
+        "text": "The ninth one says \"speaking\" in a very deep voice. He drives over himself, and he tips from a height."
+       },
+       {
+        "weight": 50,
+        "tip": 200,
+        "text": "You reach a Dave who's medium at best. He says he'll take it if nobody else does, and leaves a coin."
+       }
+      ]
+     },
+     {
+      "label": "Try the first house with a door",
+      "outcomes": [
+       {
+        "weight": 30,
+        "tip": 4900,
+        "text": "He opens the door and you have to look up. He's been waiting since October, and he's generous about it."
+       },
+       {
+        "weight": 70,
+        "tip": 0,
+        "text": "Not Dave. He takes the parcel anyway, and you spend the afternoon getting it back."
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

@@ -16,14 +16,23 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from .. import gameday, lifecycle, lookups, money
 from ..errors import BadInput, GameError, InsufficientFunds, NotAllowed, NotFound
-from ..formatting import fmt
-from ..models import Company, Employment, Offer, ServerState, treasury_acct
+from ..formatting import fmt, safe
+from ..models import (
+    Application,
+    Company,
+    Employment,
+    Job,
+    Offer,
+    OfferContact,
+    ServerState,
+    treasury_acct,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -36,6 +45,9 @@ class OfferResult:
     target_ticker: str
     amount: int
     target_owner_id: int
+    offer_id: int
+    #: the target's owner should be pinged about this one.
+    notify: bool
 
 
 async def offer(
@@ -58,31 +70,50 @@ async def offer(
     )
 
     if isinstance(amount, bool) or not isinstance(amount, int) or amount <= 0:
-        raise BadInput("Offer amount must be a positive whole number.")
+        raise BadInput("The offer has to be a whole number above zero.")
     if amount > money.MAX_INT64:
-        raise BadInput("Offer amount is too large to store safely.")
+        raise BadInput("That offer is too large to store safely.")
     if acquirer.id == target.id:
-        raise BadInput("A company can't acquire itself.")
+        raise BadInput("A company can't buy itself.")
     if acquirer.owner_id == target.owner_id:
         raise NotAllowed(
-            f"You own both **{acquirer.ticker}** and **{target.ticker}** — "
-            "a company can't acquire another company owned by the same player. "
-            "Self-dealing would let you buy out your own investors at a price "
-            "you set."
+            f"You own both **{acquirer.ticker}** and **{target.ticker}**. "
+            "Buying your own company would let you set the price your investors "
+            "get, so it isn't allowed."
         )
     # Floor the price at the target's cash on hand: the acquirer absorbs that
     # treasury on close, so anything less cashes the target's shareholders out
     # below book value.
     if amount < target.treasury:
         raise BadInput(
-            f"**{target.ticker}** is holding {fmt(target.treasury)} nug in cash — "
-            f"an offer must be at least that much (you offered {fmt(amount)} nug)."
+            f"**{target.ticker}** has {fmt(target.treasury)} nug in the bank, so "
+            f"an offer must be at least that much. {fmt(amount)} is too low."
         )
     if acquirer.treasury < amount:
         raise InsufficientFunds(
-            f"**{acquirer.ticker}**'s treasury holds {fmt(acquirer.treasury)} nug — "
-            f"not enough to offer {fmt(amount)} nug for **{target.ticker}**."
+            f"**{acquirer.ticker}** has {fmt(acquirer.treasury)} nug in the bank, "
+            f"not enough to offer {fmt(amount)} for **{target.ticker}**."
         )
+
+    contact = await session.get(OfferContact, (acquirer.id, target.id))
+    if contact is None:
+        contact = OfferContact(acquirer_id=acquirer.id, target_id=target.id)
+        session.add(contact)
+    if contact.declined_day == state.game_day and amount <= contact.declined_amount:
+        raise NotAllowed(
+            f"**{target.ticker}** already turned down {fmt(contact.declined_amount)} nug "
+            "today. Offer more, or try again tomorrow."
+        )
+    # A ping is for news: a first offer, or a better one, once a day at most.
+    previous = await session.scalar(
+        select(Offer.amount)
+        .where(Offer.acquirer_id == acquirer.id, Offer.target_id == target.id)
+        .order_by(Offer.id.desc())
+        .limit(1)
+    )
+    notify = (previous is None or amount > previous) and contact.pinged_day != state.game_day
+    if notify:
+        contact.pinged_day = state.game_day
 
     # Replace any existing open offer for this (acquirer, target) pair.
     existing = (
@@ -111,6 +142,8 @@ async def offer(
         target_ticker=target.ticker,
         amount=amount,
         target_owner_id=target.owner_id,
+        offer_id=new_offer.id,
+        notify=notify,
     )
 
 
@@ -156,14 +189,15 @@ async def _find_open_offer(
 
     if not rows:
         raise NotFound(
-            f"No open offer from **{ticker_norm}**"
-            + (f" for **{target_norm}**." if target_ticker is not None else " for a company you own.")
+            f"No open offer from **{safe(ticker_norm, 12)}**"
+            + (f" for **{safe(target_norm, 12)}**." if target_ticker is not None
+               else " for a company you own.")
         )
     if len(rows) > 1:
         targets = ", ".join(sorted(t.ticker for _, _, t in rows))
         raise GameError(
             f"**{ticker_norm}** has offers for more than one company you own "
-            f"({targets}). Choose one with `$accept {ticker_norm} <target>`."
+            f"({targets}). Choose one from **Buyout offers** on **/company**."
         )
 
     offer_row, acquirer_co, target_co = rows[0]
@@ -173,6 +207,142 @@ async def _find_open_offer(
 # ---------------------------------------------------------------------------
 # $accept — close the deal
 # ---------------------------------------------------------------------------
+
+@dataclass
+class InboundOffer:
+    offer_id: int
+    acquirer_ticker: str
+    acquirer_name: str
+    target_ticker: str
+    amount: int
+
+
+async def inbound_offers(
+    session: AsyncSession, state: ServerState, owner_id: int, *,
+    target_ticker: str | None = None,
+) -> list[InboundOffer]:
+    """Open offers for companies this player owns, oldest first."""
+    acquirer, target = aliased(Company), aliased(Company)
+    stmt = (
+        select(Offer, acquirer, target.ticker)
+        .join(acquirer, Offer.acquirer_id == acquirer.id)
+        .join(target, Offer.target_id == target.id)
+        .where(
+            Offer.status == "open",
+            acquirer.guild_id == state.guild_id,
+            target.guild_id == state.guild_id,
+            target.active == True,  # noqa: E712
+            target.owner_id == owner_id,
+        )
+        .order_by(Offer.id)
+    )
+    if target_ticker is not None:
+        stmt = stmt.where(func.upper(target.ticker) == target_ticker.strip().upper())
+    return [
+        InboundOffer(o.id, a.ticker, a.name, ticker, o.amount)
+        for o, a, ticker in await session.execute(stmt)
+    ]
+
+
+async def find_inbound_offer(
+    session: AsyncSession, state: ServerState, owner_id: int, acquirer_ticker: str,
+    target_ticker: str | None = None,
+) -> InboundOffer:
+    """The one open offer from ``acquirer_ticker`` to this owner."""
+    row, acquirer, target = await _find_open_offer(
+        session, state, owner_id, acquirer_ticker, target_ticker
+    )
+    return InboundOffer(row.id, acquirer.ticker, acquirer.name, target.ticker, row.amount)
+
+
+async def get_inbound_offer(
+    session: AsyncSession, state: ServerState, user_id: int, offer_id: int
+) -> InboundOffer:
+    """One offer by id, only for the owner it was made to. A replaced offer has
+    a new id, so an old button can never accept a price it didn't show."""
+    offers = await inbound_offers(session, state, user_id)
+    found = next((o for o in offers if o.offer_id == offer_id), None)
+    if found is not None:
+        return found
+    offer_row = await session.get(Offer, offer_id)
+    target = await session.get(Company, offer_row.target_id) if offer_row else None
+    if target is None or target.guild_id != state.guild_id:
+        raise NotFound("That offer isn't around any more.")
+    if target.owner_id != user_id:
+        raise NotAllowed(f"Only the owner of **{target.ticker}** can answer that offer.")
+    outcome = {"accepted": "already accepted", "declined": "already declined"}.get(
+        offer_row.status, "off the table"
+    )
+    raise NotFound(f"That offer is {outcome}.")
+
+
+async def _why_not(
+    session: AsyncSession, state: ServerState, offer_row: Offer, acquirer: Company,
+    target: Company,
+) -> GameError | None:
+    """What stops this offer from being accepted right now, if anything."""
+    if not gameday.is_business_day(state.game_day):
+        return NotAllowed("The market is closed for the weekend. Try again Monday.")
+    clocked_in = int(
+        await session.scalar(
+            select(func.count())
+            .select_from(Employment)
+            .where(
+                Employment.company_id == target.id,
+                Employment.clocked_in == True,  # noqa: E712
+            )
+        )
+        or 0
+    )
+    if clocked_in:
+        return NotAllowed(
+            f"**{target.ticker}** has {clocked_in} "
+            f"{'person' if clocked_in == 1 else 'people'} clocked in today, and they "
+            "get paid first. Accept once the day closes."
+        )
+    if acquirer.treasury < offer_row.amount:
+        return InsufficientFunds(
+            f"**{acquirer.ticker}** only has {fmt(acquirer.treasury)} nug left, not "
+            f"enough for its {fmt(offer_row.amount)} nug offer."
+        )
+    # Re-check the book-value floor at acceptance, not just at offer time: the
+    # target can deposit into its treasury after the offer, which would
+    # otherwise let its own shareholders be cashed out below cash on hand.
+    if offer_row.amount < target.treasury:
+        return BadInput(
+            f"**{target.ticker}** now has {fmt(target.treasury)} nug in the bank, so "
+            f"an offer must be at least that much. This one is for "
+            f"{fmt(offer_row.amount)}."
+        )
+    return None
+
+
+async def check_acceptable(
+    session: AsyncSession, state: ServerState, offer: InboundOffer
+) -> None:
+    """Say why an offer can't be accepted before asking someone to confirm it."""
+    row = await session.get(Offer, offer.offer_id)
+    refusal = await _why_not(
+        session, state, row, await session.get(Company, row.acquirer_id),
+        await session.get(Company, row.target_id),
+    )
+    if refusal is not None:
+        raise refusal
+
+
+async def count_acceptable(
+    session: AsyncSession, state: ServerState, target: Company
+) -> int:
+    rows = await session.execute(
+        select(Offer, Company)
+        .join(Company, Offer.acquirer_id == Company.id)
+        .where(Offer.target_id == target.id, Offer.status == "open")
+    )
+    return sum([
+        await _why_not(session, state, row, acquirer, target) is None
+        for row, acquirer in rows.all()
+    ])
+
 
 @dataclass
 class AcceptResult:
@@ -196,43 +366,15 @@ async def accept(
     in the load-bearing order from §14."""
     if not gameday.is_business_day(state.game_day):
         raise NotAllowed(
-            "Financial operations are closed for the weekend. Try again Monday."
+            "The market is closed for the weekend. Try again Monday."
         )
     offer_row, acquirer, target = await _find_open_offer(
         session, state, target_owner_id, acquirer_ticker, target_ticker
     )
 
-    clocked_in = int(
-        await session.scalar(
-            select(func.count())
-            .select_from(Employment)
-            .where(
-                Employment.company_id == target.id,
-                Employment.clocked_in == True,  # noqa: E712
-            )
-        )
-        or 0
-    )
-    if clocked_in:
-        raise NotAllowed(
-            f"**{target.ticker}** has {clocked_in} employee(s) clocked in. "
-            "Finish today's tick before closing the acquisition so earned payroll is honored."
-        )
-
-    if acquirer.treasury < offer_row.amount:
-        raise InsufficientFunds(
-            f"**{acquirer.ticker}**'s treasury holds {fmt(acquirer.treasury)} nug — "
-            f"no longer enough to honor its {fmt(offer_row.amount)} nug offer."
-        )
-    # Re-check the book-value floor at acceptance, not just at offer time: the
-    # target can deposit into its treasury after the offer, which would
-    # otherwise let its own shareholders be cashed out below cash on hand.
-    if offer_row.amount < target.treasury:
-        raise BadInput(
-            f"**{target.ticker}** is holding {fmt(target.treasury)} nug in cash — "
-            f"an offer must be at least that much (you offered "
-            f"{fmt(offer_row.amount)} nug)."
-        )
+    refusal = await _why_not(session, state, offer_row, acquirer, target)
+    if refusal is not None:
+        raise refusal
 
     amount = offer_row.amount
 
@@ -264,12 +406,23 @@ async def accept(
         )
 
     # 3) Transfer the target's open jobs (production capacity) to the acquirer.
+    #    Its owner may have applied to one, and can't work for themselves.
+    await session.execute(
+        update(Application)
+        .where(
+            Application.job_id.in_(select(Job.id).where(Job.company_id == target.id)),
+            Application.user_id == acquirer.owner_id,
+            Application.status == "pending",
+        )
+        .values(status="withdrawn")
+    )
     jobs_transferred = await lifecycle.transfer_open_jobs(session, target, acquirer)
 
-    # 4) Mark the offer accepted and void any other offers involving the target.
+    # 4) Mark the offer accepted; void the target's other offers and share lots.
     offer_row.status = "accepted"
     await lifecycle.void_offers_involving(session, target)
     await lifecycle.close_funding_rounds(session, target)
+    await lifecycle.void_share_listings(session, target)
 
     # 5) Lay off all of the target's employees (forfeiting unvested grants).
     employees_laid_off = await lifecycle.end_all_employment(session, target)
@@ -304,7 +457,14 @@ async def decline(
     target_ticker: str | None = None,
 ) -> None:
     """Decline an open offer (caller is the target owner)."""
-    offer_row, _acquirer, _target = await _find_open_offer(
+    offer_row, acquirer, target = await _find_open_offer(
         session, state, target_owner_id, acquirer_ticker, target_ticker
     )
     offer_row.status = "declined"
+    contact = await session.get(OfferContact, (acquirer.id, target.id))
+    if contact is None:  # an offer from before contacts were kept
+        contact = OfferContact(acquirer_id=acquirer.id, target_id=target.id)
+        session.add(contact)
+    # Later offers today have to beat this, so it is also the highest refused.
+    contact.declined_day = state.game_day
+    contact.declined_amount = offer_row.amount

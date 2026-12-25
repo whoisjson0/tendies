@@ -2,7 +2,7 @@
 
 These run the real cogs through the no-token :mod:`cog_harness`, covering the
 ~half of the codebase the engine suite never touches: argument parsing, service
-wiring, embed rendering, the confirm/prompt flows, Manager gating, and the
+wiring, embed rendering, the confirm buttons and prompt flows, Manager gating, and the
 centralized ``GameError`` → ``"⚠️ …"`` rendering. Money conservation is
 re-checked at the command layer (the supply must equal the starting pool through
 a full playthrough, since no command but ``$print`` mints).
@@ -33,13 +33,14 @@ async def test_pool_and_today_render():
         ctx = await h.invoke(h.ctx(1), "pool")
         text = ctx.last_text()
         assert emojis.TREASURY_POOL in text
-        assert "Server Treasury" in text
+        assert "The pool" in text
+        assert "15%" in text
         # Freshly bootstrapped: pool == supply == starting pool.
         assert f"{STARTING_POOL:,}" in text.replace("nug", "").strip() or "1,000,000,000,000" in text
         assert await h.money_supply() == STARTING_POOL
 
         ctx = await h.invoke(h.ctx(1), "today")
-        assert "OPEN" in ctx.last_text()
+        assert "market is open" in ctx.last_text()
     finally:
         await h.close()
 
@@ -48,7 +49,7 @@ async def test_today_closed_on_weekend():
     h = await Harness.create(weekday="saturday")
     try:
         ctx = await h.invoke(h.ctx(1), "today")
-        assert "CLOSED" in ctx.last_text()
+        assert "market is closed until Monday" in ctx.last_text()
     finally:
         await h.close()
 
@@ -59,7 +60,7 @@ async def test_market_empty_then_open_header():
         ctx = await h.invoke(h.ctx(1), "market")
         text = ctx.last_text()
         assert emojis.STOCK_UP in text  # exchange header
-        assert "No private companies yet" in text
+        assert "No player companies yet" in text
     finally:
         await h.close()
 
@@ -85,32 +86,30 @@ async def test_balance_broke_then_state_job_paid_at_tick():
         uid = 100
         ctx = await h.invoke(h.ctx(uid), "balance")
         assert "0 nug" in ctx.last_text()
-        assert "No holdings" in ctx.last_text()
+        assert "You don't own any shares" in ctx.last_text()
 
         # State jobs are listed.
         ctx = await h.invoke(h.ctx(uid), "jobs")
         assert emojis.HIRING in ctx.last_text()
-        assert "STATE" in ctx.last_text()
+        assert "· state" in ctx.last_text()
+        assert f"`{await h.first_state_job_id()}`" in ctx.last_text()  # typable id
 
         # Apply to a state job -> auto-accepted.
         job_id = await h.first_state_job_id()
         ctx = await h.invoke(h.ctx(uid), "apply", job_id)
-        assert "Hired" in ctx.last_text()
-        assert emojis.HIRING in ctx.last_text()
+        assert "You're hired" in ctx.last_text()
+        assert "Clock in" in ctx.last.buttons
 
-        # Clock in (first time also offers the reminder opt-in), then tick.
-        ctx = h.ctx(uid)
-        h.bot.queue(True)  # accept the one-time reminder prompt
-        await h.invoke(ctx, "clockin")
-        assert emojis.CLOCK_IN in ctx.all_text()
-        assert "Clocked in" in ctx.all_text()
+        # Clock in from the button on that reply, then tick.
+        await h.tap(ctx, "Clock in")
+        assert "You're clocked in" in ctx.last_text()
 
         await h.invoke(h.ctx(9, manager=True), "forcetick")
 
         # Wage was paid (net of tax) and conservation still holds.
         ctx = await h.invoke(h.ctx(uid), "balance")
         bal_text = ctx.last_text()
-        assert "0 nug (real)" not in bal_text.splitlines()[1]  # wallet line is no longer zero
+        assert "**2,550 nug** to spend" in bal_text  # 3,000 less 15% tax
         assert await h.money_supply() == STARTING_POOL
     finally:
         await h.close()
@@ -123,14 +122,13 @@ async def test_clockin_first_time_offers_reminder_and_shows_streak():
         jid = await h.first_state_job_id()
         await h.invoke(h.ctx(uid), "apply", jid)
 
-        ctx = h.ctx(uid)
-        h.bot.queue(True)  # react ✅ to the opt-in question
-        await h.invoke(ctx, "clockin")
-        text = ctx.all_text()
-        assert "Clocked in" in text
-        assert "streak" in text.lower()
-        assert "ping you" in text  # the opt-in question was asked
-        assert "You're in" in text  # opted in
+        ctx = await h.invoke(h.ctx(uid), "clockin")
+        assert "You're clocked in" in ctx.last_text()
+        await h.tap(ctx, "Remind me on days I forget")
+        assert "Reminders are **on**" in ctx.last_text()
+        ctx = await h.invoke(h.ctx(uid), "balance")
+        assert "Streak: **1 workday**" in ctx.last_text()
+        assert "Turn reminders off" in ctx.last.buttons
 
         # Opt-in persisted on the player's profile.
         from tendies.models import PlayerProfile
@@ -149,10 +147,10 @@ async def test_clockin_reminder_decline_is_honored():
         uid = 721
         jid = await h.first_state_job_id()
         await h.invoke(h.ctx(uid), "apply", jid)
-        ctx = h.ctx(uid)
-        h.bot.queue(False)  # ignore the ✅ (timeout)
-        await h.invoke(ctx, "clockin")
-        assert "No pings" in ctx.all_text()
+        ctx = await h.invoke(h.ctx(uid), "clockin")  # and leave the button alone
+        assert "Remind me on days I forget" in ctx.last.buttons
+        ctx = await h.invoke(h.ctx(uid), "clockin")
+        assert "Remind me on days I forget" not in ctx.last.buttons
         from tendies.models import PlayerProfile
         async with h.db.session() as s:
             p = await s.get(PlayerProfile, (GUILD_ID, uid))
@@ -167,9 +165,9 @@ async def test_reminders_toggle_command():
     try:
         uid = 722
         ctx = await h.invoke(h.ctx(uid), "reminders", "on")
-        assert "ON" in ctx.last_text()
+        assert "**on**" in ctx.last_text()
         ctx = await h.invoke(h.ctx(uid), "reminders", "off")
-        assert "OFF" in ctx.last_text()
+        assert "**off**" in ctx.last_text()
         ctx = await h.invoke(h.ctx(uid), "reminders", "wat")
         assert "reminders on" in ctx.last_text()
     finally:
@@ -226,7 +224,7 @@ async def test_clockin_twice_is_idempotent():
         await h.invoke(h.ctx(uid), "apply", job_id)
         await h.invoke(h.ctx(uid), "clockin")
         ctx = await h.invoke(h.ctx(uid), "clockin")
-        assert "Already clocked in" in ctx.last_text()
+        assert "already clocked in" in ctx.last_text()
     finally:
         await h.close()
 
@@ -259,7 +257,7 @@ async def test_found_company_charges_fee_and_renders():
         ctx = await h.invoke(h.ctx(founder), "company", "MOON")
         detail = ctx.last_text()
         assert "Moon Mining Inc" in detail
-        assert "Owner:" in detail
+        assert "owned by <@200>" in detail
         assert emojis.INDUSTRY_MATERIALS in detail
     finally:
         await h.close()
@@ -317,24 +315,26 @@ async def test_postjob_hire_and_fire_flow():
         octx = h.ctx(owner)
         h.bot.queue("Fry Cook | 500 | 0 | 0", "Make the tendies.")
         await h.invoke(octx, "postjob", "TEND")
-        assert emojis.HIRING in octx.all_text()
-        assert "Fry Cook" in octx.all_text()
+        assert "Posted" in octx.last_text()
+        assert "Fry Cook" in octx.last_text()
 
         # Worker applies to the private job (queued, not auto-accepted).
         job_id = await h.open_job_id("TEND")
         wctx = await h.invoke(h.ctx(worker), "apply", job_id)
-        assert "Application filed" in wctx.last_text()
+        assert "wants to be your **Fry Cook**" in wctx.last_text()
+        assert {"Hire", "Pass"} <= set(wctx.last.buttons)
 
         # Owner sees the applicant and hires by letter.
         octx = await h.invoke(h.ctx(owner), "applicants", "TEND")
-        assert "a)" in octx.last_text()
+        assert f"<@{worker}>" in octx.last_text()
         octx = await h.invoke(h.ctx(owner), "hire", "TEND", "a")
-        assert "Hired" in octx.last_text()
-        assert emojis.HIRING in octx.last_text()
+        assert "hired" in octx.last_text().lower()
+        assert f"<@{worker}>" in octx.last_text()
 
         # Owner fires the worker by mention.
         octx = await h.invoke(h.ctx(owner), "fire", "TEND", f"<@{worker}>")
-        assert emojis.FIRED in octx.last_text()
+        assert f"Let <@{worker}> go" in octx.last_text()
+        await h.tap(octx, "Let them go")
         assert "no longer works" in octx.last_text()
 
         assert await h.money_supply() == STARTING_POOL
@@ -396,7 +396,7 @@ async def test_raise_round_renders():
         ctx = await h.invoke(h.ctx(owner), "raise", "RAYZ", "500K", 10.0)
         text = ctx.last_text()
         assert emojis.STOCK_UP in text
-        assert "funding round open" in text
+        assert "is raising money" in text
         assert "500,000" in text
     finally:
         await h.close()
@@ -432,7 +432,7 @@ async def test_dividend_pays_pro_rata():
         text = ctx.last_text()
         assert emojis.DIVIDEND in text
         assert "Dividend paid" in text
-        assert "Tax → pool" in text
+        assert "**85,000 nug**" in text and "Tax took 15,000" in text
         assert await h.money_supply() == STARTING_POOL
     finally:
         await h.close()
@@ -453,10 +453,13 @@ async def test_acquisition_offer_accept_flow():
             h.ctx(buyer_owner), "acquire", "BUYR", "TARG", "1M"
         )
         assert emojis.ACQUISITION in octx.last_text()
-        assert "Acquisition offer" in octx.last_text()
+        assert "Buyout offer" in octx.last_text()
+        assert {"Accept", "Decline"} <= set(octx.last.buttons)
 
         # Target owner accepts (keyed by acquirer ticker).
         actx = await h.invoke(h.ctx(target_owner), "accept", "BUYR")
+        assert "Sell **TARG** to **BUYR**" in actx.last_text()
+        await h.tap(actx, "Sell it")
         text = actx.last_text()
         assert "Deal closed" in text
         assert emojis.ACQUISITION in text
@@ -500,9 +503,9 @@ async def test_print_requires_manager():
 async def test_print_confirm_yes_mints_and_inflates():
     h = await Harness.create()
     try:
-        ctx = h.ctx(9, manager=True)
-        h.bot.queue(True)  # confirm ✅
-        await h.invoke(ctx, "print", "1B")
+        ctx = await h.invoke(h.ctx(9, manager=True), "print", "1B")
+        assert await h.money_supply() == STARTING_POOL  # only asked so far
+        await h.tap(ctx, "Print it")
         assert "Money printed" in ctx.all_text()
         assert emojis.MONEY_PRINTER in ctx.all_text()
         assert await h.money_supply() == STARTING_POOL + 1_000_000_000
@@ -513,10 +516,9 @@ async def test_print_confirm_yes_mints_and_inflates():
 async def test_print_confirm_no_cancels():
     h = await Harness.create()
     try:
-        ctx = h.ctx(9, manager=True)
-        h.bot.queue(False)  # timeout / no reaction
-        await h.invoke(ctx, "print", "1B")
-        assert "cancelled" in ctx.all_text().lower()
+        ctx = await h.invoke(h.ctx(9, manager=True), "print", "1B")
+        await h.tap(ctx, "Cancel")
+        assert "cancelled" in ctx.last_text().lower()
         assert await h.money_supply() == STARTING_POOL
     finally:
         await h.close()
@@ -541,14 +543,13 @@ async def test_stats_dashboard_reflects_real_activity():
         await h.fund_wallet(611, 2_000_000)
         await h.invoke(h.ctx(611), "found", args='STAT "Stat Co" tech')
         # Manager prints, then advances a day so flows are non-zero.
-        pctx = h.ctx(9, manager=True)
-        h.bot.queue(True)
-        await h.invoke(pctx, "print", "1B")
+        pctx = await h.invoke(h.ctx(9, manager=True), "print", "1B")
+        await h.tap(pctx, "Print it")
         await h.invoke(h.ctx(9, manager=True), "forcetick")
 
         ctx = await h.invoke(h.ctx(9, manager=True), "stats")
         text = ctx.last_text()
-        assert "Macro dashboard" in text
+        assert "Stats, Tuesday" in text
         assert "Money supply" in text
         assert "Gini" in text
         assert "Recession cap" in text
@@ -565,7 +566,7 @@ async def test_taxrate_set():
     try:
         ctx = await h.invoke(h.ctx(9, manager=True), "taxrate", "25%")
         assert emojis.TREASURY_POOL in ctx.last_text()
-        assert "25.0%" in ctx.last_text()
+        assert "**25%**" in ctx.last_text()
     finally:
         await h.close()
 
@@ -630,9 +631,9 @@ async def test_forcetick_closed_on_weekend():
     try:
         # Friday settles first; the following Saturday close is empty.
         friday = await h.invoke(h.ctx(9, manager=True), "forcetick")
-        assert "Daily close — Friday" in friday.last_text()
+        assert "Friday is over" in friday.last_text()
         ctx = await h.invoke(h.ctx(9, manager=True), "forcetick")
-        assert "Closed tick" in ctx.last_text()
+        assert "Saturday closed" in ctx.last_text()
     finally:
         await h.close()
 
@@ -668,9 +669,8 @@ async def test_full_playthrough_conserves_money():
         await h.fund_treasury("PLAY", 500_000)
         await h.invoke(h.ctx(702), "dividend", "PLAY", "50K")
         # A manager prints and the day ticks.
-        pctx = h.ctx(9, manager=True)
-        h.bot.queue(True)
-        await h.invoke(pctx, "print", "2B")
+        pctx = await h.invoke(h.ctx(9, manager=True), "print", "2B")
+        await h.tap(pctx, "Print it")
         await h.invoke(h.ctx(9, manager=True), "forcetick")
 
         # Supply == starting pool + exactly what was printed.

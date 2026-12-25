@@ -21,24 +21,49 @@ from ..config import (
     ACCREDITED_THRESHOLD,
     BUSINESS_DAYS_PER_YEAR,
     INCOME_WINDOW_DAYS,
+    MAX_ROUND_EQUITY_PCT,
 )
 from ..errors import BadInput, InsufficientFunds, NotAllowed, NotFound
 from ..formatting import fmt
-from ..models import FundingRound, Holding, ServerState
+from ..models import Company, FundingRound, Holding, ServerState
 
 
-def _require_business_day(state: ServerState) -> None:
+def require_business_day(state: ServerState) -> None:
     if not gameday.is_business_day(state.game_day):
         raise NotAllowed(
-            "Financial operations are closed for the weekend. Try again Monday."
+            "The market is closed for the weekend. Try again Monday."
         )
 
 
-def _require_positive_int64(value: int, label: str) -> None:
+def require_positive_int64(value: int, label: str) -> None:
     if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
         raise BadInput(f"{label} must be a positive whole number.")
     if value > money.MAX_INT64:
         raise BadInput(f"{label} is too large to store safely.")
+
+
+async def require_accredited(
+    session: AsyncSession, state: ServerState, user_id: int
+) -> None:
+    """The accredited-investor gate (§11), shared by ``$invest`` and ``$buy``.
+
+    Trailing income (wages + dividends over the last ``INCOME_WINDOW_DAYS``
+    business days) is annualized to ``BUSINESS_DAYS_PER_YEAR``; below
+    ``ACCREDITED_THRESHOLD`` the purchase is refused.
+    """
+    trailing = await money.trailing_income(
+        session, state.guild_id, user_id, state.game_day, INCOME_WINDOW_DAYS
+    )
+    annual = trailing * (BUSINESS_DAYS_PER_YEAR / INCOME_WINDOW_DAYS)
+    if annual < ACCREDITED_THRESHOLD:
+        needed = math.ceil(
+            ACCREDITED_THRESHOLD * INCOME_WINDOW_DAYS / BUSINESS_DAYS_PER_YEAR
+        )
+        raise NotAllowed(
+            f"Accredited investors only: you need {fmt(needed)} nug of pay in the "
+            f"last {INCOME_WINDOW_DAYS} workdays. You've made {fmt(trailing)}. "
+            f"Keep clocking in."
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -78,9 +103,12 @@ async def open_round(
     )
     lookups.require_owner(company, owner_id)
 
-    if not math.isfinite(equity_pct) or not (0 < equity_pct < 100):
-        raise BadInput("Equity percentage must be between 0 and 100 (exclusive).")
-    _require_positive_int64(amount, "Raise amount")
+    if not math.isfinite(equity_pct) or not (0 < equity_pct <= MAX_ROUND_EQUITY_PCT):
+        raise BadInput(
+            "The share of the company has to be above 0% and at most "
+            f"{MAX_ROUND_EQUITY_PCT}% per round."
+        )
+    require_positive_int64(amount, "Raise amount")
 
     existing = (
         await session.execute(
@@ -92,18 +120,16 @@ async def open_round(
     ).scalars().first()
     if existing is not None:
         raise BadInput(
-            f"**{company.ticker}** already has an open funding round. "
-            f"Close it before opening another."
+            f"**{company.ticker}** is already raising money. "
+            f"Close that round first."
         )
 
     new_shares = round(company.total_shares * equity_pct / (100 - equity_pct))
     if new_shares <= 0:
         raise BadInput(
-            "That equity stake is too small to mint a single share at this "
-            "company's size — raise the percentage."
+            "That's less than one share. Offer a bigger percentage."
         )
-    if new_shares > money.MAX_INT64 - company.total_shares:
-        raise BadInput("That round would create too many shares to store safely.")
+    await lifecycle.require_share_room(session, company, new_shares)
     implied_valuation = amount / (equity_pct / 100)
 
     round_ = FundingRound(
@@ -147,38 +173,18 @@ async def invest(
     ticker: str,
     amount: int,
 ) -> InvestResult:
-    """Buy into an open funding round, subject to the accredited-investor gate.
-
-    The investor's trailing income (wages + dividends over the last
-    ``INCOME_WINDOW_DAYS`` business days) is annualized to a
-    ``BUSINESS_DAYS_PER_YEAR``-day year; below ``ACCREDITED_THRESHOLD`` the
-    purchase is refused (:class:`NotAllowed`).
-    """
-    _require_business_day(state)
-    _require_positive_int64(amount, "Investment amount")
+    """Buy into an open funding round. Accredited investors only
+    (:func:`require_accredited`)."""
+    require_business_day(state)
+    require_positive_int64(amount, "Investment amount")
 
     # An owner can't buy into their own round: wallet -> treasury with shares
     # minted back to themselves is a free anti-dilution lever over the outside
     # investors in the same round. ``$deposit`` is the owner's funding path (§8).
     owned = await lookups.get_company(session, state.guild_id, ticker)
-    if owned.owner_id == investor_id:
-        raise NotAllowed(
-            f"You own **{owned.ticker}** — fund it with "
-            f"`$deposit {owned.ticker} <amount>` instead of investing in your "
-            f"own round."
-        )
+    _refuse_own_round(owned, investor_id)
 
-    # Accredited-investor gate (§11).
-    trailing = await money.trailing_income(
-        session, state.guild_id, investor_id, state.game_day, INCOME_WINDOW_DAYS
-    )
-    annual = trailing * (BUSINESS_DAYS_PER_YEAR / INCOME_WINDOW_DAYS)
-    if annual < ACCREDITED_THRESHOLD:
-        raise NotAllowed(
-            f"⛔ Accredited investors only. Your trailing income annualizes to "
-            f"{fmt(annual)} nug/yr (need {fmt(ACCREDITED_THRESHOLD)}). "
-            f"Keep earning — or found your own."
-        )
+    await require_accredited(session, state, investor_id)
 
     company = owned
 
@@ -191,20 +197,20 @@ async def invest(
         )
     ).scalars().first()
     if round_ is None:
-        raise NotFound(f"**{company.ticker}** has no open funding round.")
+        raise NotFound(f"**{company.ticker}** isn't raising money right now.")
 
     remaining = round_.amount - round_.amount_raised
     if remaining <= 0:
         round_.status = "closed"
-        raise NotFound(f"**{company.ticker}**'s funding round is already full.")
+        raise NotFound(f"**{company.ticker}** already raised everything it wanted.")
 
     contribution = min(amount, remaining)
 
     investor = await money.get_or_create_user(session, state.guild_id, investor_id)
     if investor.wallet < contribution:
         raise InsufficientFunds(
-            f"You need {fmt(contribution)} nug to take that slice, "
-            f"but your wallet holds {fmt(investor.wallet)} nug."
+            f"That takes {fmt(contribution)} nug and you have "
+            f"{fmt(investor.wallet)}."
         )
 
     # Shares for this tranche; if this contribution completes the round, hand the
@@ -223,10 +229,9 @@ async def invest(
     # treasury but mint zero equity).
     if shares <= 0:
         raise BadInput(
-            "That amount is too small to buy any shares in this round — invest more."
+            "That's too small to buy even one share. Put in more."
         )
-    if company.total_shares > money.MAX_INT64 - shares:
-        raise BadInput("This investment would create too many shares to store safely.")
+    await lifecycle.require_share_room(session, company, shares)
     if company.treasury > money.MAX_INT64 - contribution:
         raise BadInput("The company treasury is too large to accept that investment.")
 
@@ -296,7 +301,7 @@ async def close_round(
         )
     ).scalars().first()
     if round_ is None:
-        raise NotFound(f"**{company.ticker}** has no open funding round.")
+        raise NotFound(f"**{company.ticker}** isn't raising money right now.")
     round_.status = "closed"
     return CloseRoundResult(
         ticker=company.ticker,
@@ -304,6 +309,57 @@ async def close_round(
         target_amount=round_.amount,
         shares_minted=round_.shares_minted,
     )
+
+
+@dataclass
+class OpenRound:
+    ticker: str
+    amount: int
+    equity_pct: float
+    remaining: int
+
+
+async def open_rounds(session: AsyncSession, state: ServerState) -> list[OpenRound]:
+    """Companies raising money right now, by ticker."""
+    rows = await session.execute(
+        select(FundingRound, Company.ticker)
+        .join(Company, FundingRound.company_id == Company.id)
+        .where(
+            Company.guild_id == state.guild_id,
+            Company.active == True,  # noqa: E712
+            FundingRound.status == "open",
+        )
+        .order_by(Company.ticker)
+    )
+    return [
+        OpenRound(ticker, rnd.amount, rnd.equity_pct,
+                  max(0, rnd.amount - rnd.amount_raised))
+        for rnd, ticker in rows
+    ]
+
+
+async def check_investor(
+    session: AsyncSession, state: ServerState, investor_id: int, ticker: str
+) -> OpenRound:
+    """The round ``investor_id`` could put money into, or why they can't."""
+    require_business_day(state)
+    company = await lookups.get_company(session, state.guild_id, ticker)
+    _refuse_own_round(company, investor_id)
+    found = next(
+        (r for r in await open_rounds(session, state) if r.ticker == company.ticker), None
+    )
+    if found is None:
+        raise NotFound(f"**{company.ticker}** isn't raising money right now.")
+    await require_accredited(session, state, investor_id)
+    return found
+
+
+def _refuse_own_round(company: Company, investor_id: int) -> None:
+    if company.owner_id == investor_id:
+        raise NotAllowed(
+            f"You own **{company.ticker}**, so you can't invest in it. Deposit money "
+            f"with **Add money** on your **/company** card instead."
+        )
 
 
 @dataclass
@@ -321,7 +377,7 @@ async def deposit(
     amount: int,
 ) -> DepositResult:
     """Transfer an owner's existing wallet funds into their company treasury."""
-    _require_positive_int64(amount, "Deposit amount")
+    require_positive_int64(amount, "Deposit amount")
     company = await lookups.get_company(
         session, state.guild_id, ticker, private_only=True
     )
@@ -329,7 +385,7 @@ async def deposit(
     owner = await money.get_or_create_user(session, state.guild_id, owner_id)
     if owner.wallet < amount:
         raise InsufficientFunds(
-            f"You need {fmt(amount)} nug, but your wallet holds {fmt(owner.wallet)} nug."
+            f"That takes {fmt(amount)} nug and you have {fmt(owner.wallet)}."
         )
     if company.treasury > money.MAX_INT64 - amount:
         raise BadInput("The company treasury is too large to accept that deposit.")
@@ -370,8 +426,8 @@ async def pay_dividend(
 ) -> DividendResult:
     """Distribute ``amount`` from the company treasury pro-rata across the cap
     table, taxed like wages (§12). Owner only."""
-    _require_business_day(state)
-    _require_positive_int64(amount, "Dividend amount")
+    require_business_day(state)
+    require_positive_int64(amount, "Dividend amount")
     company = await lookups.get_company(
         session, state.guild_id, ticker, private_only=True
     )
@@ -379,8 +435,8 @@ async def pay_dividend(
 
     if amount > company.treasury:
         raise InsufficientFunds(
-            f"**{company.ticker}**'s treasury holds {fmt(company.treasury)} nug — "
-            f"not enough for a {fmt(amount)} nug dividend."
+            f"**{company.ticker}** has {fmt(company.treasury)} nug in the bank, "
+            f"not enough to pay out {fmt(amount)}."
         )
 
     holders = await lifecycle.cap_table(session, company)

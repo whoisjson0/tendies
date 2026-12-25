@@ -56,7 +56,7 @@ def test_landing_embed_lists_all_commands():
         assert "$" + name in text
     # The quick-start path is present.
     assert "New here" in embed.description
-    assert "$jobs" in embed.description and "$found" in embed.description
+    assert "/play" in embed.description
     # All five categories rendered.
     assert len(embed.fields) == len(help_menu.CATEGORIES)
 
@@ -119,7 +119,8 @@ async def test_help_landing_renders_through_real_help_command():
     try:
         ctx = await h.invoke_help(h.ctx(1))
         text = ctx.last_text()
-        assert "Tendies — how to play" in text
+        assert "Every typed command" in text
+        assert "Play" in ctx.last.buttons
         assert "$found" in text
     finally:
         await h.close()

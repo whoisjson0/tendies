@@ -52,7 +52,7 @@ async def test_nonfinite_percentages_and_oversized_job_values_are_rejected(world
         await companies.promote(
             world.session, world.state, owner, 999, float("nan")
         )
-    with pytest.raises(BadInput, match="too large"):
+    with pytest.raises(BadInput, match="too large|most a job can pay"):
         await companies.post_job(
             world.session,
             world.state,
@@ -76,7 +76,7 @@ async def test_deposit_and_closeround_commands_are_wired():
         )
 
         ctx = await harness.invoke(harness.ctx(owner), "deposit", "WIRE", "100K")
-        assert "Deposited into WIRE" in ctx.last_text()
+        assert "to **WIRE**" in ctx.last_text()
         assert "100,000" in ctx.last_text()
 
         await harness.invoke(harness.ctx(owner), "raise", "WIRE", "500K", 10.0)
@@ -85,7 +85,9 @@ async def test_deposit_and_closeround_commands_are_wired():
         closed = await harness.invoke(
             harness.ctx(7, manager=True), "closeround", "WIRE"
         )
-        assert "funding round closed" in closed.last_text()
+        assert "Stop raising money for **WIRE**" in closed.last_text()
+        await harness.tap(closed, "Close the round")
+        assert "Round closed" in closed.last_text()
     finally:
         await harness.close()
 
@@ -235,5 +237,5 @@ async def test_hire_cannot_reuse_application_and_clocked_shift_is_protected(worl
     await employment.clock_in(world.session, world.state, worker)
     with pytest.raises(NotAllowed, match="clocked in"):
         await companies.fire(world.session, world.state, owner, "WORK", worker)
-    with pytest.raises(GameError, match="Finish today's tick"):
+    with pytest.raises(GameError, match="Leave after the day closes"):
         await employment.quit_job(world.session, world.state, worker, "WORK")
