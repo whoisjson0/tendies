@@ -78,18 +78,58 @@ MAX_JOB_GRANT_FRACTION = 0.10
 #: Stops a 1-day "grant" from acting as an instant share mint.
 MIN_GRANT_VEST_DAYS = 5
 
+#: Longest vesting period, about ten years.
+MAX_GRANT_VEST_DAYS = 2_500
+
+#: Largest slice of a company one funding round can sell. Close to 100% the
+#: share count explodes.
+MAX_ROUND_EQUITY_PCT = 90
+
+#: Shares a company can ever have, counting grants still vesting. Far below the
+#: database's 64-bit limit, so nothing a close adds can reach it.
+MAX_COMPANY_SHARES = 10**15
+
+#: Highest wage a company can agree to pay per day.
+MAX_DAILY_WAGE = 10**12
+
+#: Open ``$sell`` lots one player may have in a guild, so nobody floods the board.
+MAX_OPEN_LISTINGS = 5
+
 #: Default per-worker daily productivity (revenue a clocked-in worker generates).
 #: Kept above the typical private wage so labor is profitable.
 DEFAULT_PRODUCTIVITY = 12_000
 
 #: Clock-in streak milestones: ``(consecutive business days, one-time bonus)``.
-#: Each is awarded once ever, paid from the pool and taxed like a wage. ~10
-#: business days ≈ two weeks, ~20 ≈ a month, ~60 ≈ a quarter. Ascending order.
+#: Each is awarded once ever, paid from the pool and taxed like a wage. The first
+#: two land in a player's first week; 20 days ≈ a month, 60 ≈ a quarter.
+#: Ascending order.
 STREAK_MILESTONES: tuple[tuple[int, int], ...] = (
+    (3, 5_000),
+    (5, 20_000),
     (10, 25_000),
     (20, 75_000),
     (60, 250_000),
 )
+
+#: Largest gross tip a single daily shift can pay.
+MAX_SHIFT_TIP = 6_000
+
+#: Every shift choice must average a gross tip in this range, so no choice is
+#: obviously right. The scenarios live in ``data/shifts.json``.
+SHIFT_TIP_AVERAGE: tuple[int, int] = (1_200, 1_800)
+
+
+# ---------------------------------------------------------------------------
+# Discord invite permissions, as Discord's permission bits.
+# ---------------------------------------------------------------------------
+
+INVITE_PERMISSIONS: int = (
+    1 << 10  # View Channels
+    | 1 << 11  # Send Messages
+    | 1 << 14  # Embed Links
+    | 1 << 16  # Read Message History
+    | 1 << 18  # Use External Emojis (the branded glyphs live in another server)
+)  # == 347136
 
 
 # ---------------------------------------------------------------------------

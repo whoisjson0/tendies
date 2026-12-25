@@ -287,15 +287,16 @@ async def pay_bonus(
     gross: int,
     game_day: dt.date,
     *,
+    tx_type: str = "streak_bonus",
     note: str | None = None,
 ) -> tuple[int, int]:
-    """A streak/loyalty bonus: pool -> wallet, taxed into the pool like a wage.
+    """A streak bonus or shift tip: pool -> wallet, taxed into the pool like a wage.
 
     Conserving (a transfer from the pool, not minting). Returns
     ``(gross_paid, tax_withheld)``, or ``(0, 0)`` if the bonus is non-positive
     or the pool can't currently cover it (the bonus is simply skipped, never
-    paid on credit). Recorded as ``streak_bonus`` — deliberately NOT in
-    :data:`INCOME_TX_TYPES`, so a reward can't be farmed to clear the
+    paid on credit). Recorded as ``streak_bonus`` or ``tip`` — deliberately NOT
+    in :data:`INCOME_TX_TYPES`, so a reward can't be farmed to clear the
     accredited-investor income gate.
     """
     if gross <= 0 or state.pool_balance < gross:
@@ -307,7 +308,7 @@ async def pay_bonus(
         session,
         guild_id=state.guild_id,
         game_day=game_day,
-        type="streak_bonus",
+        type=tx_type,
         amount=gross,
         src=pool_acct(),
         dst=wallet_acct(user.user_id),
@@ -327,7 +328,7 @@ def _withhold(
     *,
     company_id: int | None = None,
 ) -> None:
-    """wallet -> pool tax withholding. Internal to wage/dividend payouts."""
+    """wallet -> pool tax withholding. Internal to the taxed payouts above."""
     if tax <= 0:
         return
     user.wallet -= tax
@@ -393,6 +394,42 @@ async def payout_prorata(
     return results
 
 
+async def settle_share_sale(
+    session: AsyncSession,
+    state: ServerState,
+    buyer: User,
+    seller: User,
+    company: Company,
+    price: int,
+    game_day: dt.date,
+    *,
+    note: str | None = None,
+) -> int:
+    """wallet -> wallet for a lot of existing shares, then the seller's tax to
+    the pool. Returns the tax. Caller ensures the buyer has the funds.
+
+    ``share_sale`` is deliberately NOT in :data:`INCOME_TX_TYPES`: two accounts
+    could otherwise trade a lot back and forth until both were accredited.
+    """
+    buyer.wallet -= price
+    seller.wallet += price
+    record_tx(
+        session,
+        guild_id=state.guild_id,
+        game_day=game_day,
+        type="share_sale",
+        amount=price,
+        src=wallet_acct(buyer.user_id),
+        dst=wallet_acct(seller.user_id),
+        user_id=seller.user_id,
+        company_id=company.id,
+        note=note,
+    )
+    tax = tax_amount(price, state.tax_rate)
+    _withhold(session, state, seller, tax, game_day, company_id=company.id)
+    return tax
+
+
 async def return_treasury_to_pool(
     session: AsyncSession,
     state: ServerState,
@@ -455,6 +492,13 @@ async def print_money(
 # Read-only aggregate queries (used by $pool, valuation, the income gate, tests)
 # ---------------------------------------------------------------------------
 
+async def exact_sum(session: AsyncSession, stmt) -> int:
+    """Add up a one-column query in Python. SQLite's ``SUM`` fails past 64 bits,
+    and flows can get there even though the money itself can't: the same nug
+    counts again each time it changes hands."""
+    return sum(int(value) for value in await session.scalars(stmt))
+
+
 async def money_supply(session: AsyncSession, guild_id: int) -> int:
     """pool + Σ wallets + Σ treasuries. Should equal STARTING_POOL plus all
     prints, always. The conservation invariant tests assert on this."""
@@ -487,8 +531,9 @@ async def trailing_income(
     of money they already had.
     """
     cutoff = gameday.business_days_before(current_game_day, window_days - 1)
-    total = await session.scalar(
-        select(func.coalesce(func.sum(Transaction.amount), 0))
+    return await exact_sum(
+        session,
+        select(Transaction.amount)
         .select_from(Transaction)
         .outerjoin(Company, Transaction.company_id == Company.id)
         .where(
@@ -502,9 +547,8 @@ async def trailing_income(
                 Company.owner_id.is_(None),
                 Company.owner_id != user_id,
             ),
-        )
+        ),
     )
-    return int(total or 0)
 
 
 async def avg_daily_revenue(

@@ -101,6 +101,36 @@ class PlayerProfile(Base):
     last_reminded_day: Mapped[dt.date | None] = mapped_column(Date, nullable=True)
 
 
+class Shift(Base):
+    """The one short work situation a player gets per game day (§6). Written
+    when it is dealt, so reopening it never rerolls the scenario."""
+
+    __tablename__ = "shifts"
+
+    guild_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    game_day: Mapped[dt.date] = mapped_column(Date, primary_key=True)
+    #: an id from ``data/shifts.json``.
+    scenario_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    #: index of the choice taken; null until the shift is played.
+    choice: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    #: what was actually paid, before tax.
+    tip_gross: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+
+
+class GuildSettings(Base):
+    """Where a server wants the bot's posts. No row means the defaults."""
+
+    __tablename__ = "guild_settings"
+
+    guild_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    #: null means "pick one": the system channel, else the first usable channel.
+    announce_channel_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    daily_close_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True
+    )
+
+
 class Company(Base):
     __tablename__ = "companies"
     __table_args__ = (
@@ -258,6 +288,23 @@ class Offer(Base):
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="open")
 
 
+class OfferContact(Base):
+    """How one company's offers for another have gone, so an owner is pinged at
+    most once a day and a bid they refused can't simply be sent again."""
+
+    __tablename__ = "offer_contacts"
+
+    acquirer_id: Mapped[int] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"), primary_key=True
+    )
+    target_id: Mapped[int] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"), primary_key=True
+    )
+    pinged_day: Mapped[dt.date | None] = mapped_column(Date, nullable=True)
+    declined_day: Mapped[dt.date | None] = mapped_column(Date, nullable=True)
+    declined_amount: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+
+
 class FundingRound(Base):
     """An open funding round (§11). The spec's §16 sketch omits a rounds table,
     but ``$raise``/``$invest`` need persisted round state, so it lives here.
@@ -283,6 +330,29 @@ class FundingRound(Base):
     shares_minted: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     #: open | closed
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="open")
+
+
+class ShareListing(Base):
+    """A lot of existing shares offered by one player to any other (§11).
+
+    Nothing is escrowed: the shares stay in the seller's holding until the lot
+    sells, and the open lots of a seller never add up to more than they hold.
+    """
+
+    __tablename__ = "share_listings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    company_id: Mapped[int] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    seller_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    shares: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    #: for the whole lot; a per-share price would usually be a fraction of a nug.
+    price: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    #: open | sold | cancelled | void
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="open")
+    listed_on: Mapped[dt.date] = mapped_column(Date, nullable=False)
 
 
 class Event(Base):
@@ -311,7 +381,7 @@ class Transaction(Base):
     #: the game day this transaction belongs to (drives income-gate windowing).
     game_day: Mapped[dt.date] = mapped_column(Date, nullable=False, index=True)
     #: wage | state_wage | tax | dividend | founding_fee | revenue | invest
-    #: | acquisition | print | bankruptcy | seed | streak_bonus
+    #: | deposit | acquisition | share_sale | print | bankruptcy | streak_bonus | tip
     type: Mapped[str] = mapped_column(String(24), nullable=False, index=True)
     src: Mapped[str | None] = mapped_column(String(48), nullable=True)
     dst: Mapped[str | None] = mapped_column(String(48), nullable=True)

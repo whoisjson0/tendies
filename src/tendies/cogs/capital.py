@@ -1,257 +1,141 @@
-"""Capital-markets commands — Slice C (§11, §12, §14).
-
-Thin Discord edge over :mod:`tendies.services.investment` and
-:mod:`tendies.services.acquisitions`:
-
-* ``$raise``    — open a funding round.
-* ``$closeround`` — owner/Manager closes an incomplete funding round.
-* ``$invest``   — fill a round (gated on annualized income).
-* ``$deposit``  — owner moves wallet funds into company treasury.
-* ``$dividend`` — owner pays a pro-rata dividend from treasury.
-* ``$acquire``  — send a company-to-company acquisition offer.
-* ``$accept`` / ``$decline`` — the target owner answers an offer.
-
-Each command opens a session, fetches state via :func:`lookups.get_state`, calls
-the service, and renders the result. :class:`~tendies.errors.GameError` is left
-to propagate so the bot's ``on_command_error`` renders it.
-"""
+"""Raising money, trading shares, dividends and buyouts."""
 
 from __future__ import annotations
 
+import discord
+from discord import app_commands
 from discord.ext import commands
 
-from .. import discordutil, emojis, lookups
-from ..discordutil import parse_amount, parse_percent
-from ..formatting import fmt
-from ..services import acquisitions, investment
+from .. import discordutil, emojis
+from ..discordutil import parse_amount
+from ..errors import BadInput
+from ..ui import company, core, market
+from .company import suggest_held
 
-DISPLAY_ROWS = 20
+
+def _parse_listing_id(raw: str) -> str:
+    return str(core.number(
+        str(raw).strip().lstrip("#"),
+        "Give me a listing number, like `12`. **Shares for sale** on **/market** has them all.",
+    ))
+
+
+def _parse_listings_args(first: str | None, second: str | None) -> tuple[str, str]:
+    """``[ticker] [page]``. Tickers can be all digits, so a lone number is a
+    page; ``$listings 123 1`` is how you ask for the company **123**."""
+    if first is None:
+        return market.ALL, "1"
+    if second is None:
+        if first.isascii() and first.isdigit():
+            return market.ALL, first[:9]
+        return first, "1"
+    if not (second.isascii() and second.isdigit()):
+        raise BadInput("Put the ticker first and the page second, like `MOON 2`.")
+    return first, second[:9]
 
 
 class CapitalCog(commands.Cog, name="Capital"):
-    """Raising capital, investing, dividends, and acquisitions."""
+    """Raising money, trading shares, dividends and buyouts."""
 
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    # -------------------------------------------------------------------
-    # $raise <ticker> <amount> <equity%>
-    # -------------------------------------------------------------------
+    @app_commands.command(name="sell", description="Put some of your shares up for sale")
+    @app_commands.describe(ticker="Whose shares? Leave it out to pick from a list")
+    @app_commands.autocomplete(ticker=suggest_held)
+    async def slash_sell(self, interaction: discord.Interaction, ticker: str | None = None) -> None:
+        await core.run(interaction, lambda act: market.sell_form(act, ticker), form=True)
+
+    # -- funding rounds ---------------------------------------------------
     @commands.command(name="raise", aliases=["fundraise"])
     async def raise_round(
         self, ctx: commands.Context, ticker: str, amount: str, equity_pct: str
     ) -> None:
-        """Open a funding round: $raise <ticker> <amount> <equity%>."""
-        nuggies = parse_amount(amount)
-        # Shared parser, so `10`, `10%`, and `2.5` all work (a bare number is
-        # always a percent) — the bare `float` converter rejected `10%`.
-        pct = parse_percent(equity_pct, label="equity percentage")
-        async with self.bot.db.session() as session:
-            state = await lookups.get_state(session, ctx.guild.id)
-            result = await investment.open_round(
-                session, state, ctx.author.id, ticker, nuggies, pct
-            )
-
-        desc = (
-            f"**{result.ticker}** is raising **{fmt(result.amount)} nug** for "
-            f"**{result.equity_pct:g}%** ({fmt(result.new_shares)} new sh).\n"
-            f"Implied valuation: **{fmt(result.implied_valuation)} nug**. "
-            f"Open to accredited investors.\n"
-            f"`$invest {result.ticker} <amount>` to take a slice."
-        )
-        await ctx.send(
-            embed=discordutil.embed(
-                f"{emojis.STOCK_UP} {result.ticker} funding round open", desc
-            )
-        )
+        """Raise money for your company by selling new shares."""
+        await core.reply(ctx, await company.open_round(
+            core.Act.from_ctx(ctx), ticker, amount, equity_pct
+        ))
 
     @commands.command(name="closeround")
     async def close_round(self, ctx: commands.Context, ticker: str) -> None:
-        """Close an incomplete funding round: $closeround <ticker>."""
-        async with self.bot.db.session() as session:
-            state = await lookups.get_state(session, ctx.guild.id)
-            result = await investment.close_round(
-                session,
-                state,
-                ctx.author.id,
-                ticker,
-                manager=discordutil.is_manager(ctx),
-            )
-        await ctx.send(
-            embed=discordutil.embed(
-                f"🔒 {result.ticker} funding round closed",
-                f"Raised **{fmt(result.amount_raised)} / {fmt(result.target_amount)} nug** "
-                f"and minted **{fmt(result.shares_minted)} shares**. Existing "
-                "investments remain in place.",
-            )
-        )
+        """Stop raising money. What's in stays in. Asks first."""
+        await core.reply(ctx, await company.ask_close_round(core.Act.from_ctx(ctx), ticker))
 
-    # -------------------------------------------------------------------
-    # $invest <ticker> <amount>
-    # -------------------------------------------------------------------
     @commands.command(name="invest")
     async def invest(self, ctx: commands.Context, ticker: str, amount: str) -> None:
-        """Buy into an open funding round: $invest <ticker> <amount>."""
-        nuggies = parse_amount(amount)
-        async with self.bot.db.session() as session:
-            state = await lookups.get_state(session, ctx.guild.id)
-            result = await investment.invest(
-                session, state, ctx.author.id, ticker, nuggies
-            )
+        """Put money into a company that's raising."""
+        await core.reply(ctx, await market.invest(
+            core.Act.from_ctx(ctx), ticker, parse_amount(amount)
+        ))
 
-        closed_note = (
-            "\n🔒 The round is now **fully subscribed and closed**."
-            if result.round_closed
-            else ""
-        )
-        desc = (
-            f"You invested **{fmt(result.amount_invested)} nug** in "
-            f"**{result.ticker}** for {fmt(result.shares)} sh "
-            f"(**{result.pct_of_company:.2f}%** of the company).{closed_note}"
-        )
-        await ctx.send(
-            embed=discordutil.embed(f"{emojis.STOCK_UP} Invested in {result.ticker}", desc)
-        )
+    # -- trading shares ---------------------------------------------------
+    @commands.command(name="sell")
+    async def sell(self, ctx: commands.Context, ticker: str, shares: str, price: str) -> None:
+        """Put shares up for sale as one lot."""
+        await core.reply(ctx, await market.sell(
+            core.Act.from_ctx(ctx), ticker, shares, parse_amount(price)
+        ))
 
+    @commands.command(name="listings")
+    async def listings(
+        self, ctx: commands.Context, ticker: str | None = None, page: str | None = None
+    ) -> None:
+        """Shares other players are selling."""
+        wanted, number = _parse_listings_args(ticker, page)
+        await core.reply(ctx, await market.listings(core.Act.from_ctx(ctx), number, wanted))
+
+    @commands.command(name="buy")
+    async def buy(self, ctx: commands.Context, listing_id: str) -> None:
+        """Buy a lot of shares."""
+        await core.reply(ctx, await market.show_lot(
+            core.Act.from_ctx(ctx), _parse_listing_id(listing_id)
+        ))
+
+    @commands.command(name="unlist")
+    async def unlist(self, ctx: commands.Context, listing_id: str) -> None:
+        """Take a listing down."""
+        await core.reply(ctx, await market.unlist(
+            core.Act.from_ctx(ctx), _parse_listing_id(listing_id)
+        ))
+
+    # -- company money ----------------------------------------------------
     @commands.command(name="deposit")
     async def deposit(self, ctx: commands.Context, ticker: str, amount: str) -> None:
-        """Move your wallet funds into your company: $deposit <ticker> <amount>."""
-        nuggies = parse_amount(amount)
-        async with self.bot.db.session() as session:
-            state = await lookups.get_state(session, ctx.guild.id)
-            result = await investment.deposit(
-                session, state, ctx.author.id, ticker, nuggies
-            )
-        await ctx.send(
-            embed=discordutil.embed(
-                f"{emojis.TREASURY_POOL} Deposited into {result.ticker}",
-                f"Moved **{fmt(result.amount)} nug** from your wallet into the "
-                f"company treasury. Treasury: **{fmt(result.treasury_after)} nug**.",
-            )
-        )
+        """Move money from your wallet into your company."""
+        await core.reply(ctx, await company.deposit(
+            core.Act.from_ctx(ctx), ticker, parse_amount(amount)
+        ))
 
-    # -------------------------------------------------------------------
-    # $dividend <ticker> <amount>
-    # -------------------------------------------------------------------
     @commands.command(name="dividend", aliases=["div"])
     async def dividend(self, ctx: commands.Context, ticker: str, amount: str) -> None:
-        """Pay a pro-rata dividend from treasury (owner): $dividend <ticker> <amount>."""
-        nuggies = parse_amount(amount)
-        async with self.bot.db.session() as session:
-            state = await lookups.get_state(session, ctx.guild.id)
-            result = await investment.pay_dividend(
-                session, state, ctx.author.id, ticker, nuggies
-            )
+        """Pay your company's money out to its shareholders."""
+        paid = await company.pay_dividend(core.Act.from_ctx(ctx), ticker, parse_amount(amount))
+        await ctx.send(embed=discordutil.embed(f"{emojis.DIVIDEND} Dividend paid", paid))
 
-        total_shares = sum(p.shares for p in result.payouts)
-        lines = [
-            f"**{result.ticker}** paid a {fmt(result.amount)} nug dividend across "
-            f"{fmt(total_shares)} sh ({result.per_share:.2f}/sh)."
-        ]
-        for p in result.payouts[:DISPLAY_ROWS]:
-            lines.append(
-                f"  {discordutil.mention(p.user_id)} ({fmt(p.shares)} sh) → "
-                f"{fmt(p.gross)} (−{fmt(p.tax)} tax) = {fmt(p.net)} nug"
-            )
-        if len(result.payouts) > DISPLAY_ROWS:
-            lines.append(f"  … and {len(result.payouts) - DISPLAY_ROWS} more shareholders")
-        lines.append(f"Tax → pool: {fmt(result.total_tax)} nug.")
-        await ctx.send(
-            embed=discordutil.embed(f"{emojis.DIVIDEND} Dividend paid", "\n".join(lines))
-        )
-
-    # -------------------------------------------------------------------
-    # $acquire <acquirer> <target> <offer>
-    # -------------------------------------------------------------------
+    # -- buyouts ----------------------------------------------------------
     @commands.command(name="acquire")
     async def acquire(
         self, ctx: commands.Context, acquirer: str, target: str, offer: str
     ) -> None:
-        """Send an acquisition offer: $acquire <acquirer> <target> <offer>."""
-        nuggies = parse_amount(offer)
-        async with self.bot.db.session() as session:
-            state = await lookups.get_state(session, ctx.guild.id)
-            result = await acquisitions.offer(
-                session, state, ctx.author.id, acquirer, target, nuggies
-            )
-
-        desc = (
-            f"**{result.acquirer_ticker}** offers **{fmt(result.amount)} nug** to "
-            f"acquire **{result.target_ticker}**.\n"
-            f"{discordutil.mention(result.target_owner_id)}: "
-            f"`$accept {result.acquirer_ticker} {result.target_ticker}` or "
-            f"`$decline {result.acquirer_ticker} {result.target_ticker}`."
+        """Offer to buy another company with your company's money."""
+        result = await company.bid(
+            core.Act.from_ctx(ctx), acquirer, target, parse_amount(offer)
         )
-        await ctx.send(
-            embed=discordutil.embed(f"{emojis.ACQUISITION} Acquisition offer", desc)
-        )
+        await core.reply(ctx, result)
 
-    # -------------------------------------------------------------------
-    # $accept <acquirer>
-    # -------------------------------------------------------------------
     @commands.command(name="accept")
     async def accept(
         self, ctx: commands.Context, acquirer: str, target: str | None = None
     ) -> None:
-        """Accept an offer: $accept <acquirer> [target]."""
-        async with self.bot.db.session() as session:
-            state = await lookups.get_state(session, ctx.guild.id)
-            result = await acquisitions.accept(
-                session, state, ctx.author.id, acquirer, target
-            )
+        """Accept a buyout offer for your company. Asks first."""
+        await core.reply(ctx, await company.accept(core.Act.from_ctx(ctx), acquirer, target))
 
-        lines = [
-            f"Deal closed. **{result.acquirer_ticker}** acquires "
-            f"**{result.target_ticker}** for {fmt(result.amount)} nug.",
-            "Cap table paid out:",
-        ]
-        for user_id, gross, tax in result.payouts[:DISPLAY_ROWS]:
-            share_pct = (gross / result.amount * 100) if result.amount > 0 else 0.0
-            lines.append(
-                f"  {discordutil.mention(user_id)} ({share_pct:.0f}%) → "
-                f"{fmt(gross)} nug (−{fmt(tax)} tax)"
-            )
-        if len(result.payouts) > DISPLAY_ROWS:
-            lines.append(f"  … and {len(result.payouts) - DISPLAY_ROWS} more shareholders")
-
-        absorbed = (
-            f"**{result.target_ticker}**'s treasury "
-            f"(+{fmt(result.treasury_absorbed)} nug) + "
-            f"{result.jobs_transferred} job(s) → **{result.acquirer_ticker}**."
-        )
-        lines.append(absorbed)
-        if result.employees_laid_off:
-            lines.append(
-                f"{result.employees_laid_off} employee(s) laid off "
-                f"(re-apply to **{result.acquirer_ticker}** if wanted)."
-            )
-        lines.append(
-            f"{emojis.STOCK_UP} **{result.acquirer_ticker}**'s production base changed. "
-            f"Watch its price at the next tick."
-        )
-        await ctx.send(
-            embed=discordutil.embed(f"{emojis.ACQUISITION} Deal closed", "\n".join(lines))
-        )
-
-    # -------------------------------------------------------------------
-    # $decline <acquirer>
-    # -------------------------------------------------------------------
     @commands.command(name="decline")
     async def decline(
         self, ctx: commands.Context, acquirer: str, target: str | None = None
     ) -> None:
-        """Decline an offer: $decline <acquirer> [target]."""
-        async with self.bot.db.session() as session:
-            state = await lookups.get_state(session, ctx.guild.id)
-            await acquisitions.decline(
-                session, state, ctx.author.id, acquirer, target
-            )
-        await ctx.send(
-            embed=discordutil.embed(
-                "🚫 Offer declined",
-                f"You declined **{acquirer.strip().upper()}**'s acquisition offer.",
-            )
-        )
+        """Turn down a buyout offer."""
+        await core.reply(ctx, await company.decline(core.Act.from_ctx(ctx), acquirer, target))
 
 
 async def setup(bot: commands.Bot) -> None:

@@ -5,11 +5,12 @@ acquirer) tear a company down, and they must agree on the mechanics — what
 happens to its employment, equity grants, open offers, jobs, and holdings. They
 differ only in *which* steps apply:
 
-* **Bankruptcy** (§9 step 5): treasury → pool, void offers, close jobs, wipe
-  holdings, end employment, deactivate.
+* **Bankruptcy** (§9 step 5): treasury → pool, void offers and share lots,
+  close jobs, wipe holdings, end employment, deactivate.
 * **Acquisition** (§14): cap table already cashed out and treasury already
-  transferred, so the target voids offers, ends employment (layoffs), forfeits
-  unvested grants, transfers *open jobs* to the acquirer, then deactivates.
+  transferred, so the target voids offers and share lots, ends employment
+  (layoffs), forfeits unvested grants, transfers *open jobs* to the acquirer,
+  then deactivates.
 
 Centralizing the primitives keeps the two paths from drifting apart.
 """
@@ -19,7 +20,20 @@ from __future__ import annotations
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .models import Company, EquityGrant, Employment, FundingRound, Holding, Job, Offer
+from .config import MAX_COMPANY_SHARES
+from .errors import BadInput
+from .formatting import fmt
+from .models import (
+    Application,
+    Company,
+    EquityGrant,
+    Employment,
+    FundingRound,
+    Holding,
+    Job,
+    Offer,
+    ShareListing,
+)
 
 
 async def end_all_employment(session: AsyncSession, company: Company) -> int:
@@ -53,11 +67,36 @@ async def void_offers_involving(session: AsyncSession, company: Company) -> None
     )
 
 
-async def close_jobs(session: AsyncSession, company: Company) -> None:
-    """Close all of ``company``'s job postings."""
+async def close_jobs(
+    session: AsyncSession, company: Company, job_id: int | None = None
+) -> None:
+    """Close ``company``'s job postings, or just one, and turn down whoever was
+    still waiting to hear back. People already hired keep their jobs."""
+    jobs = select(Job.id).where(Job.company_id == company.id)
+    if job_id is not None:
+        jobs = jobs.where(Job.id == job_id)
     await session.execute(
-        update(Job).where(Job.company_id == company.id).values(open=False)
+        update(Application)
+        .where(Application.job_id.in_(jobs), Application.status == "pending")
+        .values(status="rejected")
     )
+    await session.execute(update(Job).where(Job.id.in_(jobs)).values(open=False))
+
+
+async def require_share_room(session: AsyncSession, company: Company, extra: int) -> None:
+    """Refuse to promise ``extra`` more shares if they could take the company
+    past the limit once everything already granted has vested."""
+    grants = await session.execute(
+        select(EquityGrant.total_shares, EquityGrant.vested_shares)
+        .join(Employment, EquityGrant.employment_id == Employment.id)
+        .where(Employment.company_id == company.id)
+    )
+    promised = sum(max(0, total - vested) for total, vested in grants)
+    if company.total_shares + promised + extra > MAX_COMPANY_SHARES:
+        raise BadInput(
+            f"That would take **{company.ticker}** past {fmt(MAX_COMPANY_SHARES)} shares, "
+            "the most a company can have."
+        )
 
 
 async def close_funding_rounds(session: AsyncSession, company: Company) -> None:
@@ -66,6 +105,15 @@ async def close_funding_rounds(session: AsyncSession, company: Company) -> None:
         update(FundingRound)
         .where(FundingRound.company_id == company.id, FundingRound.status == "open")
         .values(status="closed")
+    )
+
+
+async def void_share_listings(session: AsyncSession, company: Company) -> None:
+    """Void every open share lot in ``company``; its shares are about to vanish."""
+    await session.execute(
+        update(ShareListing)
+        .where(ShareListing.company_id == company.id, ShareListing.status == "open")
+        .values(status="void")
     )
 
 

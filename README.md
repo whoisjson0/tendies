@@ -2,11 +2,15 @@
 
 A Discord economy where your server earns wages, builds companies, hires friends, funds businesses, and argues about monetary policy. Each Discord server has its own nuggies (`nug`), treasury pool, businesses, and ledger.
 
-**Start playing:** `$help` → `$jobs` → `$apply <id>` → `$clockin`. Wages arrive at the daily close. Save for a company, recruit workers, raise capital, and pay dividends. Use `/bug` to prepare a public [GitHub issue](https://github.com/frgmt0/tendies/issues), auto-labelled `bug` and `from-discord`; the drafted report is also logged so the owner has a record even if it's never submitted.
+**Set it up:** add the bot (`/invite` prints the link). It posts one short welcome with a **Start playing** button, and that's the whole setup. Managers can change where it posts, the tax rate and more with `/settings`, but nothing needs it. A server where nobody worked that day gets no daily post.
 
-Production days follow the desktop server's local calendar, including DST. Weekdays run midnight to midnight; Friday wages settle at Saturday midnight. Markets close on weekends. Investment, dividends, and acquisition acceptance reopen Monday; there is no pending-trade queue. `$market` displays company valuations—v1 equity purchases happen through funding rounds, not a secondary share exchange.
+**Start playing:** tap **Start playing** or type `/play`. That card shows your money and job, and always has one button for the next thing worth doing: find a job, clock in, work your shift, start a company. Wages arrive at midnight. `/help` is one short screen if you want the rules, and `/bug` drafts a public [GitHub issue](https://github.com/frgmt0/tendies/issues) for you to submit.
+
+Production days follow the desktop server's local calendar, including DST. Weekdays run midnight to midnight; Friday wages settle at Saturday midnight. Markets close on weekends. Investment, share purchases, dividends, and acquisition acceptance reopen Monday; there is no pending-trade queue. `/market` shows prices. New shares come from companies raising money; existing ones change hands between players with `/sell`.
 
 [DESIGN.md](DESIGN.md) is the complete gameplay and operating contract, including accounting, time, failure recovery, and deferred features.
+
+[CHANGELOG.md](CHANGELOG.md) lists what changed and when.
 
 ## Development
 
@@ -27,15 +31,15 @@ chmod 600 .env
 uv run tendies
 ```
 
-Enable **Message Content Intent** and **Server Members Intent** in the [Discord Developer Portal](https://discord.com/developers/applications). Invite with `bot` and `applications.commands` scopes and View Channels, Send Messages, Embed Links, Read Message History, and Add Reactions permissions. `/bug` registers at startup; if an older invite lacks application-command access, reauthorize the bot with both scopes. Normal commands bootstrap a guild automatically.
+Enable **Message Content Intent** and **Server Members Intent** in the [Discord Developer Portal](https://discord.com/developers/applications). Invite with `bot` and `applications.commands` scopes and View Channels, Send Messages, Embed Links, Read Message History, and Use External Emojis permissions (`347136`, `INVITE_PERMISSIONS` in `config.py`; the bot's own glyphs are custom emojis from another server). Turn on **Public Bot** in the portal if other people should be able to add it. Slash commands register at startup; if an older invite lacks application-command access, reauthorize the bot with both scopes. Joining a server sets up its economy, and commands do the same if that was missed.
 
-The bot suppresses all mentions globally; the one exception is `$apply`, which pings the hiring company's owner. Without **Add Reactions**, confirmation prompts (`$print`, `$quit`, ...) fall back to typing `yes`/`no` instead of reacting ✅. Without **Embed Links**, the bot replies with a plain-text hint asking a moderator to grant the missing permission instead of silently failing. Calendar-mode startup that finds the stored game day ahead of the host's local today (leftover from an accelerated playtest or `$setday`) snaps the cursor back to today without settling anything — no closes, no payouts.
+The bot suppresses all mentions globally. It pings only the person a message is about: a company's owner when someone applies or bids for the company, an applicant who got hired, and people who asked for clock-in reminders. Without **Embed Links**, it asks for the missing permission in plain text instead of failing silently. Calendar-mode startup that finds the stored game day ahead of the host's local today (leftover from an accelerated playtest or `$setday`) snaps the cursor back to today without settling anything.
 
 | Setting | Behavior |
 |---|---|
 | `DISCORD_TOKEN` | Required bot token. Use distinct production/development applications. |
 | `DATABASE_URL` | Development example uses `sqlite+aiosqlite:///tendies-dev.db`; production path comes from `deploy.toml`. |
-| `COMMAND_PREFIX` | `$` by default. |
+| `COMMAND_PREFIX` | `$` by default. Mentioning the bot always works too. |
 | `MANAGER_ROLE` | `Tendies Manager`; Manage Server permission also grants Manager access. |
 | `GAME_TIME_MODE` | `calendar` by default; `accelerated` explicitly enables development intervals. |
 | `GAME_TIMEZONE` | Optional IANA zone; unset means the host's timezone, with DST. |
@@ -47,41 +51,36 @@ For fast playtesting, set `GAME_TIME_MODE=accelerated` and `TICK_INTERVAL_SECOND
 
 ## Commands
 
-Amounts accept plain nuggies and K/M/B/T suffixes. Cash-flow inputs are nominal; wallet/net-worth displays are adjusted for inflation. `$help <command>` provides usage and live founding-fee information. Percent arguments (`$raise`, `$promote`, `$taxrate`) accept `10`, `10%`, or `0.5` interchangeably — the trailing `%` is cosmetic, and a bare number is always a percent, never a fraction, so `$taxrate 0.15` sets 0.15%, not 15%.
+Everything can be played from these. Answers are private to whoever asked, except the moments worth sharing: a company opens, someone gets hired, a round opens or takes an investment, shares go up for sale or sell, a buyout, a streak bonus of 5 days or more.
 
-| Command | Who | Purpose |
-|---|---|---|
-| `$help [command]` | Anyone | Onboarding and command details |
-| `$balance` / `$bal` | Anyone | Daily wage, clocked-in status, streak, last-close earnings (gross), next-close countdown, holdings, net worth |
-| `$jobs [page]` / `$apply <id>` | Anyone | Find and apply for work; state jobs hire instantly; positions you've already applied to are marked `(applied)` |
-| `$clockin` / `$clockout` | Employee | Join or withdraw from today's shift; wages settle at close |
-| `$reminders on/off` | Anyone | Opt into a daily clock-in reminder |
-| `$quit [ticker]` | Employee | Leave employment; retain vested equity |
-| `$found <ticker> <name> <industry>` | Anyone | Found a company; the first fee is 50K |
-| `$company <ticker>` | Anyone | Treasury, capitalization, employment, valuation, open job descriptions; owners also see pending inbound acquisition offers |
-| `$postjob <ticker>` | Owner | Interactive reusable hiring-role posting; wage accepts K/M/B/T (e.g. `5K`), `cancel` aborts any prompt, and a malformed field line re-prompts once. Equity grants are capped at 10% of current shares and must vest over at least 5 business days |
-| `$applicants <ticker>` | Owner | Review applications |
-| `$hire <ticker> <letter or @user>` | Owner | Hire an applicant; owners cannot hire (or apply) into their own company |
-| `$fire <ticker> @user` | Owner | End employment after any clocked-in shift settles |
-| `$promote @user <percent>` | Owner | Raise an employee's wage; percent accepts `10`, `10%`, or `0.5` — a bare number is always a percent |
-| `$deposit <ticker> <amount>` | Owner | Move your cash into the company without new shares |
-| `$raise <ticker> <amount> <equity%>` | Owner | Open a funding round; alias `$fundraise`; percent accepts `10`, `10%`, or `0.5` — a bare number is always a percent |
-| `$closeround <ticker>` | Owner/Manager | Close an unfinished round; completed investments stay |
-| `$invest <ticker> <amount>` | Accredited player | Buy new equity in an open round, weekdays; owners cannot invest in their own round (use `$deposit`), and dividends from a company you own don't count toward accredited-investor income |
-| `$dividend <ticker> <amount>` | Owner | Taxed pro-rata shareholder payout, weekdays; alias `$div` |
-| `$acquire <acquirer> <target> <offer>` | Owner | Offer company cash to acquire another company; the offer must be at least the target's cash on hand, and a player cannot acquire a company they also own |
-| `$accept <acquirer>` / `$decline <acquirer>` | Target owner | Respond to an acquisition offer; acceptance weekdays |
-| `$market [page]` / `$stocks` | Anyone | Company valuations and open funding rounds; weekend quotes retain the last close |
-| `$leaderboard` / `$rich` | Anyone | Players by real net worth |
-| `$pool` / `$today` | Anyone | Economy and calendar status |
-| `$print <amount>` | Manager | Create money with inflation; requires reaction confirmation |
-| `$taxrate <percent>` | Manager | Set tax on wages, bonuses, dividends, and acquisition proceeds; percent accepts `10`, `10%`, or `0.5` — a bare number is always a percent, so `$taxrate 0.15` means 0.15% |
-| `$event <industry or all> <multiplier> <headline>` | Manager | Affect the current business day's production and valuation; repeating `$event` for the same industry on the same day replaces the earlier event, and combined multipliers are clamped to 0.01x-100x |
-| `$stats` / `$macro` | Manager | Macro dashboard and wealth concentration |
-| `$setday <weekday>` / `$forcetick` | Manager in accelerated mode | Testing calendar controls; hidden from the `$help` landing page outside accelerated mode |
-| `/bug` | Anyone in a guild | Short form → prefilled public GitHub issue, auto-labelled `bug`/`from-discord`; player reviews and submits |
+| Command | What it does |
+|---|---|
+| `/play` | Your card, with a button for the next step. Clocking out, leaving a job and your shift are here too |
+| `/jobs` | Who's hiring, with a menu to apply. State jobs hire you on the spot |
+| `/clockin` | Clock in for today |
+| `/balance` | Wallet, shares, streak, reminders |
+| `/found` | A form to start a company, with the price up front |
+| `/company [ticker]` | Your company's controls: post or take down a job, applicants, staff, add or raise money, dividends, buyout offers. With a ticker, anyone's company |
+| `/market` | Prices, companies raising money, shares for sale, how the economy is doing |
+| `/sell [ticker]` | A form to put shares up for sale |
+| `/leaderboard` | The richest players |
+| `/settings` | Managers: where I post, daily post on or off, tax, events, stats, printing money |
+| `/help`, `/invite` | One-screen rules, and the link to add the bot elsewhere. These two also work in DMs |
+| `/bug` | Drafts a public GitHub issue, labelled `bug` and `from-discord`; you review and submit it |
 
-Clock-in streaks award one-time taxed bonuses at 10, 20, and 60 business days. Weekends preserve streak continuity. A worker who is clocked in cannot be fired or lose their shift through an acquisition; a voluntary quitter can wait for settlement or explicitly clock out first.
+Every feature also has a typed command, and both run the same code. `$help` lists them all and `$help <command>` explains one. Typed commands answer in the channel; mentioning the bot works in place of `$`. The ones that can't be undone, such as `$accept` and `$fire`, ask before doing anything.
+
+| Who | Typed commands |
+|---|---|
+| Anyone | `$play`, `$balance` (`$bal`), `$jobs [page]`, `$apply <id>`, `$clockin`, `$clockout`, `$reminders on/off`, `$quit [ticker]`, `$market [page]` (`$stocks`), `$leaderboard` (`$rich`), `$pool`, `$today`, `$company [ticker]`, `$found <ticker> <name> <industry>`, `$help [command]`, `$invite` |
+| Shareholders and investors | `$sell <ticker> <shares> <price>`, `$listings [ticker] [page]`, `$buy <id>`, `$unlist <id>`, `$invest <ticker> <amount>` |
+| Owners | `$postjob <ticker>`, `$closejob <ticker>`, `$applicants <ticker>`, `$hire <ticker> <letter or @user>`, `$fire <ticker> @user`, `$promote @user <percent>`, `$deposit <ticker> <amount>`, `$raise <ticker> <amount> <percent>` (`$fundraise`), `$closeround <ticker>`, `$dividend <ticker> <amount>` (`$div`), `$acquire <yours> <target> <amount>`, `$accept <acquirer> [target]`, `$decline <acquirer> [target]` |
+| Managers | `$channel [#channel, here, on, off, default]`, `$taxrate <percent>`, `$event <industry or all> <strength> <headline>`, `$print <amount>`, `$stats` (`$macro`, `$dashboard`) |
+| Managers, accelerated mode only | `$setday <weekday>`, `$forcetick` |
+
+Amounts accept `5000`, `5,000`, `1.5M` and K/M/B/T. A percent can be `10`, `10%` or `0.5`, and a bare number is always a percent, so a tax of `0.15` is 0.15%, not 15%. Share counts can also be `25%` (of what you hold) or `all`.
+
+Clock-in streaks pay one-time taxed bonuses at 3, 5, 10, 20, and 60 business days, and weekends don't break them. Each day also has one short shift that can tip, or a side gig on weekends. A worker who is clocked in cannot be fired or lose their shift through an acquisition.
 
 ## Production on desktop
 
@@ -170,6 +169,6 @@ ssh desktop 'cd ~/.local/share/deployer/tendies/current && /usr/bin/python3 src/
 
 ## Source layout and contribution expectations
 
-`services/` implements game rules without Discord. `money.py` owns cash/ledger operations; `tick.py` settlement; `scheduler.py` local calendar recovery; `valuation.py` live and closing quotes; `db.py` transaction serialization; `models.py` schema. `cogs/` implements commands, including `/bug` in `feedback.py`. `health.py` provides the process lease/heartbeat; `ops.py` provides backup/restore/readiness tooling. `scripts/pipeline.sh` is the operator/cloud entry point.
+`services/` implements game rules without Discord. `money.py` owns cash/ledger operations; `tick.py` settlement; `scheduler.py` local calendar recovery; `valuation.py` live and closing quotes; `db.py` transaction serialization; `models.py` schema. `ui/` holds every card, button, menu and form, and `ui/core.py` is the one path they all go through; `cogs/` maps slash and typed commands onto them, with `/bug` in `feedback.py` and the welcome in `server.py`. `tests/ui_harness.py` drives the real bot with raw Discord payloads. `health.py` provides the process lease/heartbeat; `ops.py` provides backup/restore/readiness tooling. `scripts/pipeline.sh` is the operator/cloud entry point.
 
 Add a regression for a reported bug, preserve guild isolation and accounting invariants, and update DESIGN/README when behavior changes. Schema changes need an explicit migration and restore plan: `create_all` does not alter existing columns. Do not check in `.env*`, databases, backups, tokens, or local machine state. Do not run production tokens in cloud tests. The test suite covers core rules and command behavior; Discord connection and real user interactions still need deployment verification.

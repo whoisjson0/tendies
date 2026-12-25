@@ -12,8 +12,10 @@ from __future__ import annotations
 
 import discord
 import pytest
+from sqlalchemy import select
 
 from tendies import discordutil, lookups
+from tendies.models import Job
 from cog_harness import GUILD_ID, Harness, forbidden
 
 # asyncio_mode = "auto" (pyproject) runs the async tests below without a mark.
@@ -38,8 +40,8 @@ async def test_raise_accepts_percent_forms(raw, shown):
         ticker = f'P{int(float(raw.rstrip("%")) * 10):03d}'
         ctx = await h.invoke(h.ctx(owner), "raise", ticker, "500K", raw)
         text = ctx.last_text()
-        assert "funding round open" in text
-        assert shown in text
+        assert "is raising money" in text
+        assert f"**{shown}**" in text
     finally:
         await h.close()
 
@@ -96,7 +98,7 @@ async def test_postjob_wage_accepts_k_suffix():
         await h.invoke(octx, "postjob", "SUFX")
         text = octx.all_text()
         assert "Posted" in text
-        assert "5,000 nug/day" in text
+        assert "5,000 nug a day" in text
     finally:
         await h.close()
 
@@ -119,7 +121,9 @@ async def test_postjob_cancel_at_any_prompt(stage):
 
         async with h.db.session() as session:
             co = await lookups.get_company(session, GUILD_ID, ticker)
-            jobs = await h.registry["company"][0]._open_jobs(session, co.id)
+            jobs = (await session.execute(
+                select(Job).where(Job.company_id == co.id)
+            )).scalars().all()
         assert jobs == []
     finally:
         await h.close()
@@ -140,7 +144,7 @@ async def test_postjob_reprompts_once_after_a_bad_field_line():
         text = octx.all_text()
         assert "Try again" in text  # the re-prompt, not an abort
         assert "Posted" in text
-        assert "5,000 nug/day" in text
+        assert "5,000 nug a day" in text
     finally:
         await h.close()
 
@@ -187,13 +191,13 @@ async def test_company_card_shows_job_description_and_inbound_offer():
         text = ctx.last_text()
         assert "Open jobs" in text
         assert "Writes the firmware" in text
-        assert "Pending acquisition offers" in text
+        assert "Buyout offers" in text
         assert "BUY" in text and "1,000,000" in text
 
         # A stranger sees the jobs but not the offer.
         other = await h.invoke(h.ctx(7702), "company", "TGT")
         assert "Writes the firmware" in other.last_text()
-        assert "Pending acquisition offers" not in other.last_text()
+        assert "Buyout offers" not in other.last_text()
     finally:
         await h.close()
 
@@ -209,24 +213,23 @@ async def test_balance_shows_wage_clockin_streak_and_next_close():
         # Unemployed: still told where to look, and when the close is.
         ctx = await h.invoke(h.ctx(worker), "balance")
         text = ctx.last_text()
-        assert "Not employed yet" in text
-        assert "Clock-in streak: **0**" in text
-        assert "Next close: <t:" in text
+        assert "No job yet" in text
+        assert "Streak: **0 workdays**" in text
+        assert "Find a job" in ctx.last.buttons
 
         job_id = await h.first_state_job_id()
         await h.invoke(h.ctx(worker), "apply", job_id)
 
         ctx = await h.invoke(h.ctx(worker), "balance")
         text = ctx.last_text()
-        assert "Daily wage:" in text
+        assert "3,000 nug a day" in text
         assert "Not clocked in today" in text
 
-        h.bot.queue(False)  # decline the first-clock-in reminder prompt
         await h.invoke(h.ctx(worker), "clockin")
         ctx = await h.invoke(h.ctx(worker), "balance")
         text = ctx.last_text()
         assert "Clocked in today" in text
-        assert "Clock-in streak: **1**" in text
+        assert "Streak: **1 workday**" in text
     finally:
         await h.close()
 
@@ -237,24 +240,23 @@ async def test_balance_reports_earnings_from_the_last_close():
         worker = 7810
         job_id = await h.first_state_job_id()
         await h.invoke(h.ctx(worker), "apply", job_id)
-        h.bot.queue(False)
         await h.invoke(h.ctx(worker), "clockin")
 
         # Before a close there is nothing to report.
-        assert "Earned at last close" not in (
+        assert "Last payday" not in (
             await h.invoke(h.ctx(worker), "balance")
         ).last_text()
 
         await h.invoke(h.ctx(1, manager=True), "forcetick")
 
         text = (await h.invoke(h.ctx(worker), "balance")).last_text()
-        assert "Earned at last close" in text
+        assert "Last payday, Monday: 3,000 nug before tax" in text
     finally:
         await h.close()
 
 
 # ---------------------------------------------------------------------------
-# 5. $jobs: the "(applied)" marker.
+# 5. $jobs: the "you applied" marker.
 # ---------------------------------------------------------------------------
 
 async def test_jobs_marks_positions_you_already_applied_to():
@@ -269,14 +271,14 @@ async def test_jobs_marks_positions_you_already_applied_to():
         job_id = await h.open_job_id("APPL")
 
         before = await h.invoke(h.ctx(worker), "jobs")
-        assert "(applied)" not in before.last_text()
+        assert "you applied" not in before.last_text()
 
         await h.invoke(h.ctx(worker), "apply", job_id)
         after = await h.invoke(h.ctx(worker), "jobs")
-        assert "(applied)" in after.last_text()
+        assert "you applied" in after.last_text()
 
         # Only for the applicant — someone else still sees a plain listing.
-        assert "(applied)" not in (await h.invoke(h.ctx(7902), "jobs")).last_text()
+        assert "you applied" not in (await h.invoke(h.ctx(7902), "jobs")).last_text()
     finally:
         await h.close()
 
@@ -303,7 +305,7 @@ async def test_apply_pings_the_owner_with_a_scoped_allowed_mentions():
 
 
 # ---------------------------------------------------------------------------
-# 6. $market: the "Open rounds" section.
+# 6. $market: the "Raising money" section.
 # ---------------------------------------------------------------------------
 
 async def test_market_lists_open_funding_rounds():
@@ -314,17 +316,19 @@ async def test_market_lists_open_funding_rounds():
         await h.invoke(h.ctx(owner), "found", args='ROND "Round Co" tech')
 
         before = await h.invoke(h.ctx(owner), "market")
-        assert "Open rounds" not in before.last_text()
+        assert "Raising money" not in before.last_text()
 
         await h.invoke(h.ctx(owner), "raise", "ROND", "500K", "10%")
 
         ctx = await h.invoke(h.ctx(owner), "market")
         text = ctx.last_text()
-        assert "Open rounds" in text
+        assert "Raising money" in text
         assert "ROND" in text
         assert "500,000" in text  # target and remaining
         assert "10%" in text
-        assert "$invest ROND" in text
+        (menu,) = [c for row in ctx.last.view.to_components() for c in row["components"]
+                   if c.get("placeholder") == "Invest in a company"]
+        assert [o["value"] for o in menu["options"]] == ["ROND"]
     finally:
         await h.close()
 
@@ -336,10 +340,23 @@ async def test_market_lists_open_funding_rounds():
 async def test_missing_argument_gets_a_usage_hint():
     h = await Harness.create()
     try:
-        ctx = await h.invoke(h.ctx(8100), "company")
+        ctx = await h.invoke(h.ctx(8100), "applicants")
         text = ctx.last_text()
-        assert "Usage: `$company <ticker>`" in text
-        assert "$help company" in text
+        assert "Usage: `$applicants <ticker>`" in text
+        assert "$help applicants" in text
+    finally:
+        await h.close()
+
+
+async def test_company_without_a_ticker_opens_your_own():
+    h = await Harness.create()
+    try:
+        ctx = await h.invoke(h.ctx(8110), "company")
+        assert "You don't own a company" in ctx.last_text()
+        await h.fund_wallet(8110, 1_000_000)
+        await h.invoke(h.ctx(8110), "found", args='MINE "Mine Co" tech')
+        ctx = await h.invoke(h.ctx(8110), "company")
+        assert "Mine Co" in ctx.last_text()
     finally:
         await h.close()
 
@@ -375,26 +392,33 @@ def test_bot_suppresses_mentions_globally():
     assert bot.allowed_mentions.roles is False
 
 
-async def test_confirm_falls_back_to_typed_yes_without_add_reactions():
+async def test_confirm_buttons_only_work_for_the_person_asked():
     h = await Harness.create()
     try:
-        ctx = h.ctx(8200, manager=True, can_react=False)
-        h.bot.queue("yes")
-        await h.invoke(ctx, "print", "1000")
-        text = ctx.all_text()
-        assert "Add Reactions" in text
-        assert "Money printed" in text
+        before = await h.money_supply()
+        ctx = await h.invoke(h.ctx(8200, manager=True), "print", "1000")
+        assert set(ctx.last.buttons) == {"Print it", "Cancel"}
+        asked = ctx.last
+        for label in ("Print it", "Cancel"):  # another Manager, even
+            await h.tap(ctx, label, user=h.ctx(8201, manager=True).author)
+            assert "for someone else" in ctx.last_text()
+            ctx.sent.append(asked)
+        assert await h.money_supply() == before
+        await h.tap(ctx, "Print it")
+        assert "Money printed" in ctx.last_text()
+        assert await h.money_supply() == before + 1000
     finally:
         await h.close()
 
 
-async def test_confirm_typed_no_cancels():
+async def test_confirm_cancel_changes_nothing():
     h = await Harness.create()
     try:
-        ctx = h.ctx(8201, manager=True, can_react=False)
-        h.bot.queue("no")
-        await h.invoke(ctx, "print", "1000")
-        assert "Print cancelled" in ctx.all_text()
+        before = await h.money_supply()
+        ctx = await h.invoke(h.ctx(8201, manager=True), "print", "1000")
+        await h.tap(ctx, "Cancel")
+        assert "Nothing changed" in ctx.last_text()
+        assert await h.money_supply() == before
     finally:
         await h.close()
 
@@ -521,7 +545,6 @@ async def test_balance_ignores_a_bonus_paid_on_the_still_open_day():
         worker = 7820
         job_id = await h.first_state_job_id()
         await h.invoke(h.ctx(worker), "apply", job_id)
-        h.bot.queue(False)
         await h.invoke(h.ctx(worker), "clockin")
         await h.invoke(h.ctx(1, manager=True), "forcetick")  # settles Monday
 
@@ -557,8 +580,8 @@ async def test_balance_ignores_a_bonus_paid_on_the_still_open_day():
             assert bonus_day == tuesday, "the bonus lands on the open day"
 
         text = (await h.invoke(h.ctx(worker), "balance")).last_text()
-        assert "Earned at last close (Mon)" in text
-        assert "Earned at last close (Tue)" not in text
+        assert "Last payday, Monday" in text
+        assert "Last payday, Tuesday" not in text
     finally:
         await h.close()
 
@@ -608,7 +631,7 @@ async def test_game_error_reply_blocked_by_permissions_falls_back_to_the_hint():
     assert len(ctx.sent) == 1
     assert "Send Messages" in ctx.sent[0]
     assert "Embed Links" in ctx.sent[0]
-    assert "Add Reactions" in ctx.sent[0]
+    assert "Add Reactions" not in ctx.sent[0]  # nothing needs it any more
 
 
 async def test_a_totally_muted_channel_stays_silent_without_recursing():

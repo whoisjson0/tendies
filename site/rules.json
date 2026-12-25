@@ -1,0 +1,46 @@
+{
+  "taxRate": 0.15,
+  "baseFoundingFee": 50000,
+  "feeMultiplier": 4,
+  "sharesAtFounding": 1000000,
+  "productivity": 12000,
+  "insolvencyGraceDays": 3,
+  "streakMilestones": [
+    [3, 5000],
+    [5, 20000],
+    [10, 25000],
+    [20, 75000],
+    [60, 250000]
+  ],
+  "industries": ["food", "materials", "tech", "medicine", "energy", "logistics", "infrastructure", "entertainment", "finance", "defense", "consumer"],
+  "stateCompanies": [
+    {
+      "name": "McNuggie's",
+      "ticker": "MCNU",
+      "industry": "food",
+      "jobs": [
+        { "title": "Fry Cook", "dailyWage": 3000, "description": "Drop the baskets, hit the timer, repeat. The backbone of the economy." },
+        { "title": "Drive-Thru Attendant", "dailyWage": 3100, "description": "Smile into the speaker. Upsell the sauce. Make change." },
+        { "title": "Sauce Specialist", "dailyWage": 3200, "description": "Guardian of the secret ratios. Do not reveal the recipe." }
+      ]
+    },
+    {
+      "name": "Public Works",
+      "ticker": "PUBL",
+      "industry": "infrastructure",
+      "jobs": [
+        { "title": "Pothole Tech", "dailyWage": 3500, "description": "Find hole. Fill hole. The city thanks you, eventually." },
+        { "title": "Sanitation Worker", "dailyWage": 3300, "description": "Keep the streets clean and the economy moving." }
+      ]
+    },
+    {
+      "name": "The Postal Service",
+      "ticker": "THEP",
+      "industry": "logistics",
+      "jobs": [
+        { "title": "Mail Carrier", "dailyWage": 3400, "description": "Neither snow nor rain nor a draining pool stays these couriers." },
+        { "title": "Sorting Clerk", "dailyWage": 3200, "description": "Route the parcels. Mind the conveyor. Stay caffeinated." }
+      ]
+    }
+  ]
+}

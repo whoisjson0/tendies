@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import config, events, gameday, money, valuation
 from ..errors import BadInput
+from ..formatting import safe
 from ..models import Company, Employment, Job, ServerState, Transaction, User
 
 
@@ -138,9 +139,9 @@ async def apply_print(session: AsyncSession, state: ServerState, amount: int) ->
     """Raise the pool by ``amount`` (must be positive) and return the new
     inflation index. The only minting path in the game (§3)."""
     if amount <= 0:
-        raise BadInput("Print amount must be positive.")
+        raise BadInput("Print something above zero.")
     if amount > money.MAX_INT64 or state.pool_balance > money.MAX_INT64 - amount:
-        raise BadInput("That print would exceed the economy's maximum balance.")
+        raise BadInput("That's more nug than this economy can hold.")
     return await money.print_money(session, state, amount, state.game_day)
 
 
@@ -153,7 +154,7 @@ async def set_tax_rate(session: AsyncSession, state: ServerState, rate_fraction:
     ``[0, 0.95)``; values at or above the ceiling are rejected so payroll can
     never round to zero take-home."""
     if not math.isfinite(rate_fraction) or rate_fraction < 0 or rate_fraction >= 0.95:
-        raise BadInput("Tax rate must be between 0% and 95%.")
+        raise BadInput("Tax has to be at least 0% and below 95%.")
     state.tax_rate = rate_fraction
 
 
@@ -166,7 +167,7 @@ async def set_day(session: AsyncSession, state: ServerState, weekday_name: str) 
     on or after the current game day, keeping ``game_day``/``weekday`` in sync."""
     idx = gameday.parse_weekday(weekday_name)
     if idx is None:
-        raise BadInput(f"Unknown weekday: **{weekday_name}**. Try e.g. `monday`.")
+        raise BadInput(f"Unknown weekday: **{safe(weekday_name, 40)}**. Try e.g. `monday`.")
     state.game_day = gameday.date_for_weekday(state.game_day, idx)
     state.weekday = gameday.weekday_name(state.game_day)
 
@@ -192,6 +193,25 @@ async def pool_info(session: AsyncSession, state: ServerState) -> PoolInfo:
         tax_rate=state.tax_rate,
         money_supply=supply,
     )
+
+
+# ---------------------------------------------------------------------------
+# The daily post — who got paid
+# ---------------------------------------------------------------------------
+
+async def paid_players(session: AsyncSession, guild_id: int, day: dt.date) -> list[int]:
+    """Everyone who got a wage when ``day`` closed, best paid first."""
+    paid: dict[int, int] = {}
+    for user_id, amount in await session.execute(
+        select(Transaction.user_id, Transaction.amount).where(
+            Transaction.guild_id == guild_id,
+            Transaction.game_day == day,
+            Transaction.type.in_(("wage", "state_wage")),
+            Transaction.amount > 0,
+        )
+    ):
+        paid[user_id] = paid.get(user_id, 0) + amount
+    return sorted(paid, key=lambda uid: (-paid[uid], uid))
 
 
 # ---------------------------------------------------------------------------
@@ -248,14 +268,15 @@ def _gini(values: list[float]) -> float:
 
 
 async def _flow(session: AsyncSession, guild_id: int, types, lo: dt.date, hi: dt.date) -> int:
-    return int(await session.scalar(
-        select(func.coalesce(func.sum(Transaction.amount), 0)).where(
+    return await money.exact_sum(
+        session,
+        select(Transaction.amount).where(
             Transaction.guild_id == guild_id,
             Transaction.type.in_(types),
             Transaction.game_day >= lo,
             Transaction.game_day <= hi,
-        )
-    ) or 0)
+        ),
+    )
 
 
 async def macro_stats(session: AsyncSession, state: ServerState) -> MacroStats:

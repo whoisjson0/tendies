@@ -11,6 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .errors import NotAllowed, NotFound
+from .formatting import safe
 from .models import Company, Employment, ServerState
 
 
@@ -56,9 +57,9 @@ async def get_company(
         stmt = stmt.where(Company.active == True)  # noqa: E712
     company = (await session.execute(stmt)).scalars().first()
     if company is None:
-        raise NotFound(f"No company with ticker **{ticker_norm}**.")
+        raise NotFound(f"No company with ticker **{safe(ticker_norm, 12)}**.")
     if private_only and company.is_state:
-        raise NotFound(f"**{company.ticker}** is a state-owned company — that doesn't apply to it.")
+        raise NotFound(f"**{company.ticker}** belongs to the state, so that doesn't apply to it.")
     return company
 
 
